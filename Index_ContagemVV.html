@@ -151,7 +151,28 @@ body{background:var(--bg);color:var(--tx);font-family:var(--fb);padding-bottom:9
 .feito-t{font-family:var(--fh);font-size:1.1rem;font-weight:700;margin-bottom:8px;}
 .feito-l{font-size:0.8rem;line-height:1.7;}
 
-#cam{width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:230px;}
+/* ---------- leitor estilo scanner ---------- */
+.cam-box{position:relative;width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:260px;}
+#cam{width:100%;min-height:260px;}
+#cam video{display:block;width:100% !important;height:auto !important;}
+.mira{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(280px,82%);aspect-ratio:16/9;pointer-events:none;z-index:5;}
+.mira i{position:absolute;width:26px;height:26px;border-color:#2bff88;border-style:solid;border-width:0;filter:drop-shadow(0 0 4px rgba(43,255,136,.7));}
+.mira .c1{top:0;left:0;border-top-width:4px;border-left-width:4px;border-top-left-radius:8px;}
+.mira .c2{top:0;right:0;border-top-width:4px;border-right-width:4px;border-top-right-radius:8px;}
+.mira .c3{bottom:0;left:0;border-bottom-width:4px;border-left-width:4px;border-bottom-left-radius:8px;}
+.mira .c4{bottom:0;right:0;border-bottom-width:4px;border-right-width:4px;border-bottom-right-radius:8px;}
+.laser{position:absolute;left:4%;right:4%;height:3px;top:0;border-radius:3px;
+  background:linear-gradient(90deg,transparent,#2bff88 15%,#c8ffe0 50%,#2bff88 85%,transparent);
+  box-shadow:0 0 10px 2px rgba(43,255,136,.75),0 0 26px 6px rgba(43,255,136,.3);
+  animation:varre 2s ease-in-out infinite;}
+@keyframes varre{0%{top:2%;}50%{top:96%;}100%{top:2%;}}
+.mira.lido i{border-color:#fff;}
+.mira.lido .laser{animation:none;top:48%;background:#fff;box-shadow:0 0 18px 6px rgba(255,255,255,.9);}
+.cam-st{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:0.72rem;color:#c8ffe0;z-index:6;
+  text-shadow:0 1px 4px #000;letter-spacing:.3px;}
+/* a moldura própria do leitor sai — fica só a nossa mira */
+#cam #qr-shaded-region{border:none !important;box-shadow:none !important;}
+#cam #qr-shaded-region div{display:none !important;}
 .cam-tip{font-size:0.74rem;color:var(--mu);text-align:center;margin-top:12px;line-height:1.5;}
 
 .empty{text-align:center;color:var(--mu2);font-size:0.82rem;padding:30px 16px;line-height:1.6;}
@@ -223,8 +244,12 @@ body{background:var(--bg);color:var(--tx);font-family:var(--fb);padding-bottom:9
   <div class="sheet">
     <h3>Ler código de barras</h3>
     <div class="sub">Aponte para o código do produto</div>
-    <div id="cam"></div>
-    <div class="cam-tip">Etiqueta amassada ou sem código? Feche e busque pelo nome.</div>
+    <div class="cam-box">
+      <div id="cam"></div>
+      <div class="mira" id="mira"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><b class="laser"></b></div>
+      <div class="cam-st" id="cam-st">Abrindo a câmera…</div>
+    </div>
+    <div class="cam-tip">Encaixe o código de barras dentro da moldura verde.<br>Etiqueta amassada ou sem código? Feche e busque pelo nome.</div>
     <button class="btn sec wide" style="margin-top:14px" onclick="fecharCam()">Fechar câmera</button>
   </div>
 </div>
@@ -828,22 +853,44 @@ setInterval(escoarFila,15000);
 window.addEventListener("online",escoarFila);
 
 /* ---------- câmera ---------- */
+/* A mira verde e a linha que varre aparecem assim que a janela abre,
+   antes mesmo da câmera ligar — a pessoa já sabe onde encaixar o código.
+   A área de leitura do leitor tem o mesmo tamanho da mira. */
+var LENDO=false;
 function abrirCam(){
+  var mira=document.getElementById("mira"), st=document.getElementById("cam-st");
+  mira.classList.remove("lido"); mira.style.display="";
+  st.textContent="Abrindo a câmera…";
+  LENDO=false;
+  document.getElementById("cam").innerHTML="";
   document.getElementById("ov-cam").classList.add("open");
   if(typeof Html5Qrcode==="undefined"){
+    mira.style.display="none";
     document.getElementById("cam").innerHTML='<div class="empty">Leitor não carregou. Use a busca por nome.</div>';
+    st.textContent="";
     return;
   }
   SCANNER=new Html5Qrcode("cam");
   SCANNER.start({facingMode:"environment"},
-    { fps:10, qrbox:{width:260,height:150},
+    { fps:12,
+      qrbox:function(w,h){ var bw=Math.floor(Math.min(280,w*0.82)); return {width:bw,height:Math.floor(bw*9/16)}; },
       formatsToSupport:[
         Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,
         Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,
         Html5QrcodeSupportedFormats.ITF,Html5QrcodeSupportedFormats.CODE_128]},
-    function(txt){ fecharCam(); tratarLeitura(txt); }, function(){}
-  ).catch(function(e){
+    function(txt){
+      if(LENDO) return;            // ignora leituras repetidas do mesmo bipe
+      LENDO=true;
+      mira.classList.add("lido");
+      st.textContent="✓ Lido: "+txt;
+      try{ if(navigator.vibrate) navigator.vibrate(90); }catch(e){}
+      setTimeout(function(){ fecharCam(); tratarLeitura(txt); },280);
+    }, function(){}
+  ).then(function(){
+    st.textContent="Aponte para o código de barras";
+  }).catch(function(e){
     var iosWebview=/iPhone|iPad/.test(navigator.userAgent)&&!/Safari/.test(navigator.userAgent);
+    mira.style.display="none"; st.textContent="";
     document.getElementById("cam").innerHTML='<div class="empty">Não consegui abrir a câmera.<br><br>'+
       (iosWebview?'Abra esta página no <b>Safari</b>. Dentro do WhatsApp ou Instagram o iPhone bloqueia a câmera.'
                  :'Verifique a permissão de câmera do navegador.')+
