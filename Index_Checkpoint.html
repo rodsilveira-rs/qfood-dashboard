@@ -1225,7 +1225,7 @@ var ORG_A = {
 var COMITE_EXTRA = [];   /* Tairine saiu da estrutura (out/2026) */
 var ORG_B = {
   supervisao: [
-    { id:'fabricia', nome:'Fabrícia', funcao:'Gerente de Operações de Restaurantes · Gogui', emoji:'🧑‍💼', frente:'B', missao:'Transformar estratégia em execução diária, desenvolver pessoas e garantir experiência memorável.' },
+    { id:'fabricia', nome:'Fabrícia', funcao:'Coordenadora de Operações de Restaurantes', emoji:'🧑‍💼', frente:'B', missao:'Transformar estratégia em execução diária, desenvolver pessoas e garantir experiência memorável.' },
     { id:'leorick', nome:'Leorick', funcao:'Técnico, Processos e Padrões',     emoji:'👨‍🍳', frente:'B', missao:'Padronizar pratos, caldos e sushi; treinar equipes; desenvolver produtos.' }
   ],
   gerenteGogui: { id:'fernanda', nome:'Fernanda', funcao:'Gerente de Loja · Gogui', emoji:'🍲', frente:'B', missao:'Garantir que cozinha, bar, salão, estoque e delivery do Gogui funcionem com excelência e experiência premium.' },
@@ -2189,6 +2189,7 @@ function renderPainel(view){
   if(view==='reunioes') return painelReunioes();
   if(view==='compromissos') return painelCompromissos();
   if(view==='alertas') return painelAlertas();
+  if(view==='ops'&&typeof painelOps==='function'&&opsCasasVisiveis().length) return painelOps();
   if(view==='vendas'){ if(adm||vndPodePainel()) return painelVendas(); view=perm[0]; }
   if(view==='metas'){ if(!adm) view=perm[0]; }
   else if(view==='ceo'||view==='rodrigo'){ if(!adm) view=perm[0]; }
@@ -2986,7 +2987,7 @@ var VND_CANAIS_QFOOD = ['qf_clientes','qf_mercearia','qf_sushitrip','qf_ecommerc
 /* Escala do Gogui definida pelo Adilson: R$ 400 mil (out/26) até R$ 700 mil (set/27) */
 var VND_GOGUI_ESCALA = (function(){ var o={}; for(var i=0;i<12;i++){ var d=new Date(2026,9+i,1); o[d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')]=Math.round((400000+300000*i/11)/100)*100; } return o; })();
 var VND_EMPRESAS = [
-  { id:'emp_qfood',     nome:'Q Food',                        emoji:'📦', dono:'celio', envioPor:'rodrigo',    abre:[1,1,1,1,1,0,0], feriadosNac:true,
+  { id:'emp_qfood',     nome:'Q Food',                        emoji:'📦', dono:'celio', envioPor:'celio',     abre:[1,1,1,1,1,0,0], feriadosNac:true,
     pesos:[1,1,1,1,1,1,1], canais:VND_CANAIS_QFOOD, indicadores:true,
     dica:'Faturamento de segunda a sexta, peso igual em todos os dias úteis. Sábado, domingo e feriados nacionais já saem fechados — marque no calendário os feriados estaduais e municipais.' },
   { id:'emp_mercearia', nome:'Mercearia Liberdade · Vitória', emoji:'🛒', dono:'mariana',  abre:VND_TODOS,
@@ -6610,6 +6611,7 @@ function shellRenderNav(){
   h+=shellIt('org','🏢','Organograma');
   h+='<div class="sb-lbl">Execução</div>';
   h+=shellIt('reunioes','📅','Reuniões')+shellIt('compromissos','✅','Compromissos','<span class="sb-n red" id="sb-n-comp" style="display:none"></span>')+shellIt('alertas','✈️','Alertas Telegram');
+  if(typeof opsCasasVisiveis==='function'&&opsCasasVisiveis().length) h+='<div class="sb-lbl">Operações</div>'+shellIt('ops','🏪','Operações das casas');
   var qf=ORG_A.responsaveis.concat(ORG_A.linhaFrente).filter(podeP);
   var bp=pessoasParteB().concat(PESSOAS_EXTRA).filter(podeP);
   var cp=pessoasParteC().filter(podeP);
@@ -7148,8 +7150,8 @@ var KD_DEF = {
   ],
   fabricia: [
     { id:'venda',          nome:'Venda do Gogui × meta',          tipo:'venda', emp:'emp_gogui' },
-    { id:'desp_total',     nome:'Desperdício das cozinhas (Mercearia + Gogui)', tipo:'razao', un:'kg', dir:'menor', meta:null },
-    { id:'fator_correcao', nome:'Aproveitamento no pré-preparo',  tipo:'prop', pn:['kg aproveitados','kg brutos'], un:'%', dir:'maior', meta:null, fx:[0.9,0.75], freq:'s' },
+    { id:'desp_total',     nome:'Desperdício das cozinhas (Mercearia + Gogui)', tipo:'razao', un:'kg', dir:'menor', meta:null, auto:'prod_desp' },
+    { id:'fator_correcao', nome:'Aproveitamento no pré-preparo',  tipo:'prop', pn:['kg aproveitados','kg brutos'], un:'%', dir:'maior', meta:null, fx:[0.9,0.75], freq:'s', auto:'prod_fc' },
     { id:'demandas_venc',  nome:'Demandas técnicas vencidas',     tipo:'cont', un:'n', faixas:[0,1,3], auto:'gt_demandas_venc' },
     { id:'reports_equipe', nome:'Reports da equipe entregues (Mariana, Fernanda, Leorick)', tipo:'razao', un:'%', dir:'maior', meta:100, fx:[0.9,0.75], auto:'reports_equipe' }
   ],
@@ -7318,8 +7320,21 @@ function kdAuto(gid,def,iso){
     var nv=Number(gd.vencidas), na=Number(gd.abertas);
     return { v:nv, txt:'Gestão Técnica · '+nv+(nv===1?' vencida':' vencidas')+' de '+na+(na===1?' aberta':' abertas')+' · lido às '+gtHora(GT_RESUMO.gerado_em) };
   }
+  if(def.auto==='prod_desp'){
+    if(!PROD_DB) return { v:null, txt:PROD_FALHOU?'Controle de Produção não respondeu':'lendo o Controle de Produção...' };
+    var rd=prodDesp(['ML','GG'],iso,iso);
+    if(!rd) return { v:null, txt:'nenhum descarte registrado no Controle de Produção em '+vndDm(iso) };
+    return { v:rd.kg, txt:'Controle de Produção · Mercearia '+prodKgTxt(rd.por.ML||0)+' + Gogui '+prodKgTxt(rd.por.GG||0)+' · '+rd.n+(rd.n===1?' registro':' registros') };
+  }
+  if(def.auto==='prod_fc'){
+    if(!PROD_DB) return { v:null, txt:PROD_FALHOU?'Controle de Produção não respondeu':'lendo o Controle de Produção...' };
+    var fde=opsAdd(iso,-vndWd(iso)), rf=prodFc(['ML','GG'],fde,iso);
+    if(!rf) return { v:null, txt:'sem registro de fator de correção de '+vndDm(fde)+' a '+vndDm(iso) };
+    return { v:rf.aproveit, txt:kdFmt(rf.bruto-rf.perda,'n')+' de '+kdFmt(rf.bruto,'n')+' kg brutos · '+vndDm(fde)+' a '+vndDm(iso)+' · '+rf.n+(rf.n===1?' registro':' registros')+(rf.acima?' · '+rf.acima+' acima do FC padrão':'') };
+  }
   if(def.auto==='rateio'){
     var t=kdValor('fabricia','desp_total',iso);
+    if(t==null){ var dT=(kdDefs('fabricia')||[]).filter(function(x){ return x.id==='desp_total'; })[0], aT=dT?kdAuto('fabricia',dT,iso):null; if(aT&&aT.v!=null) t=aT.v; }
     if(t==null) return { v:null, txt:'aguardando o total lançado pela Fabrícia' };
     return { v:t/2, txt:'50% de '+kdFmt(t,'kg')+' (total das duas lojas)' };
   }
@@ -7340,6 +7355,7 @@ function gtCarregar(forcar){
 }
 function gtHora(iso){ var m=String(iso||'').match(/T(\d{2}):(\d{2})/); return m?m[1]+'h'+m[2]:''; }
 function kdUsaGT(gid){ return (kdDefs(gid)||[]).some(function(d){ return d.auto&&d.auto.indexOf('gt_')===0; }); }
+function kdUsaProd(gid){ return (kdDefs(gid)||[]).some(function(d){ return d.auto&&(d.auto.indexOf('prod_')===0||d.auto==='rateio'); }); }
 /* venda digitada na tela e ainda não salva (mesma conta do salvar: canais sem as vendas internas) */
 function kdVendaTela(emp,iso){
   var d=el('vnd-data-'+emp.id), vi=el('vnd-val-'+emp.id); if(!d||!vi||d.value!==iso) return undefined;
@@ -7451,8 +7467,8 @@ var KD_AJUDA = {
     desperdicio:'Ainda não medimos no Sushi Trip. Vamos combinar o controle com você e o Léo; até lá, não precisa preencher.',
     nps_cliente:'Semanal (preencha na segunda). Digite a nota média do Google e do iFood da semana, por exemplo 4,6.' },
   fabricia:{ venda:'Vem sozinho da venda do Gogui lançada pela Fernanda.',
-    desp_total:'Digite o desperdício do dia das duas cozinhas somadas (Mercearia + Gogui), em kg, conforme o Controle de Produção. A Mariana e a Fernanda recebem metade cada uma.',
-    fator_correcao:'Semanal. Quantos kg sobraram aproveitáveis depois do pré-preparo, de quantos kg brutos entraram (Controle de Produção — Fator de Correção).',
+    desp_total:'Vem sozinho do Controle de Produção: soma dos descartes do dia da Mercearia e do Gogui, em kg. Sem descarte registrado no dia, fica "não informado". A Mariana e a Fernanda recebem metade cada uma.',
+    fator_correcao:'Semanal, vem sozinho do Controle de Produção (Fator de Correção) da Mercearia e do Gogui: kg aproveitáveis (limpo + subprodutos) ÷ kg brutos, de segunda até o dia do report. Aparas descartadas contam como perda.',
     demandas_venc:'Vem sozinho da Gestão Técnica: demandas técnicas abertas com prazo vencido, no momento do report. Depois de salvo, vale o número enviado.',
     reports_equipe:'Vem sozinho: quantos de Mariana, Fernanda e Leorick enviaram o report do dia.' },
   leorick:{ conformidade:'Dos pratos que você conferiu hoje, quantos estavam no padrão da ficha técnica.',
@@ -7612,6 +7628,7 @@ function kdIniciar(gid){
   var pend=[kdCarregar(), vndCarregarTudo(false)];
   if(gid==='barbara'&&typeof ecomCarregar==='function') pend.push(ecomCarregar());
   if(kdUsaGT(gid)) pend.push(gtCarregar());
+  if(kdUsaProd(gid)) pend.push(prodCarregar());
   Promise.all(pend).then(function(){ kdPreencher(gid); });
 }
 /* ── metas (só Rodrigo grava na base) ── */
@@ -7677,7 +7694,7 @@ function kdPainelHTML(){
 }
 function kdPainelPessoas(){ return consPessoas().filter(function(p){ return kdTem(p.id); }); }
 function kdPainelIniciar(){
-  Promise.all([kdCarregar(true), vndCarregarTudo(false), (typeof ecomCarregar==='function'?ecomCarregar():null), gtCarregar()]).then(kdPainelPintar, kdPainelPintar);
+  Promise.all([kdCarregar(true), vndCarregarTudo(false), (typeof ecomCarregar==='function'?ecomCarregar():null), gtCarregar(), prodCarregar()]).then(kdPainelPintar, kdPainelPintar);
 }
 function kdPainelPintar(){
   var box=el('kdp-corpo'); if(!box) return;
@@ -7865,7 +7882,7 @@ function planPersonalizar2(empId){
 }
 
 /* quem aparece como responsável da empresa nos painéis (Q Food: Rodrigo, que envia ao Adilson) */
-function vndRespPainel(e){ var id=e.id==='emp_qfood'?'rodrigo':e.dono; return findPessoa(id)||findLider(id); }
+function vndRespPainel(e){ var id=e.dono; return findPessoa(id)||findLider(id); }   /* Q Food: o Matheus (lugar do Célio) lança, planeja e envia (dez/2026) */
 /* ══════════════════════════════════════════════════════════════
    PAINEL ÚNICO — todas as empresas numa tabela só (Gestão → Vendas do dia)
    Mesmos números dos cartões (vndCalcOficial + vndExtras). Clique na empresa
@@ -8291,6 +8308,524 @@ function vndAnoAnterior(empId,aba){
   var d=document.createElement('div'); d.id='vnd-modal'; d.innerHTML=html; document.body.appendChild(d);
   document.addEventListener('keydown',vndCanaisEsc);
 }
+
+/* ══════════════════════════════════════════════════════════════
+   🏪 OPERAÇÕES DAS CASAS — torre de controle (dez/2026)
+   Regra: o Checkpoint não pede de novo o que outro sistema já sabe.
+   Resultado (por período) vem das vendas do Checkpoint.
+   Situação agora vem da Gestão Técnica (resumo_ops), Compromissos, Ouvidoria
+   e, quando ligados, Controle de Produção, Extras e Checklist.
+   Sem dado = "não informado" (nunca zero). Fonte fora do ar = 🔌.
+   ══════════════════════════════════════════════════════════════ */
+var OPS_CASAS = [
+  { emp:'emp_mercearia',   nome:'Mercearia Vitória', resp:'mariana',  sup:'fabricia', reu:'Mercearia Liberdade', ouv:true  },
+  { emp:'emp_merc_gloria', nome:'Glória',            resp:'dayane',   sup:null,       reu:'Mercearia Liberdade', ouv:false },
+  { emp:'emp_gogui',       nome:'Gogui',             resp:'fernanda', sup:'fabricia', reu:'Gogui',               ouv:false },
+  { emp:'emp_sushitrip',   nome:'Sushi Trip',        resp:'samara',   sup:null,       reu:'Sushi Trip',          ouv:false }
+];
+var OPS_OUV_CSV = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRYlNWhQDwwkhp9dw_h3Df0K6IQD05XvWumUhc0TJcpAIC58YH4yVPMiajVwdg252HHwXYXsIgkByiU/pub?gid=661262288&single=true&output=csv';
+var OPS_GT_PAGINA = 'https://rodsilveira-rs.github.io/plus-liberdade/Index_Gestao_Tecnica.html';
+var OPS_OUV_PAGINA = 'https://rodsilveira-rs.github.io/plus-liberdade/Index_Acompanhamento_Avaliacoes.html';
+var OPS_SEL = null, OPS_PER = 'dia', OPS_REF = {}, OPS_PLANO_CACHE = {};
+var OUV_DADOS = null, OUV_LIDO_EM = '', OUV_FALHOU = false, OUV_CARREGANDO = null;
+var OPS_COR = {
+  verde:   { c:'var(--ok)',   ico:'🟢', t:'em dia' },
+  amarelo: { c:'#f5d142',     ico:'🟡', t:'atenção' },
+  laranja: { c:'var(--warn)', ico:'🟠', t:'atenção' },
+  vermelho:{ c:'#ff6b62',     ico:'🔴', t:'crítico' },
+  info:    { c:'var(--blue)', ico:'🔵', t:'informativo' },
+  nd:      { c:'var(--mu2)',  ico:'⚪', t:'sem dado' },
+  off:     { c:'var(--mu2)',  ico:'🔌', t:'sem conexão' }
+};
+
+/* ── quem vê ── */
+function opsMeuId(){ var e=((window.CURRENT_USER||{}).email||'').toLowerCase().trim(); return CHK_EMAIL_TO_GESTOR[e]||''; }
+function opsVeGeral(){ return ehAdmin()||opsMeuId()==='fabricia'; }
+function opsCasasVisiveis(){
+  if(chkLeitor()) return [];
+  if(opsVeGeral()) return OPS_CASAS.slice();
+  var me=opsMeuId();
+  return OPS_CASAS.filter(function(c){ return c.resp===me; });
+}
+function opsCasa(emp){ return OPS_CASAS.filter(function(c){ return c.emp===emp; })[0]||null; }
+function opsNome(id){ var p=id?(findLider(id)||findPessoa(id)):null; return p?p.nome:''; }
+function opsDonoTxt(casa){ return 'Responsável: '+(opsNome(casa.resp)||casa.resp)+(casa.sup?' · Supervisão: '+opsNome(casa.sup):''); }
+
+/* ── datas ── */
+function opsAdd(iso,n){ var d=vndIsoDate(iso); d.setDate(d.getDate()+n); return vndDateIso(d); }
+function opsDiasEntre(a,b){ return Math.round((vndIsoDate(b)-vndIsoDate(a))/86400000); }
+function opsFimMes(mes){ return mes+'-'+String(recDiasNoMes(mes)).padStart(2,'0'); }
+function opsMesAnt(mes){ var y=parseInt(mes.substring(0,4),10), m=parseInt(mes.substring(5,7),10)-1; if(m<1){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
+function opsHoraIso(iso){ var m=String(iso||'').match(/T(\d{2}):(\d{2})/); return m?m[1]+'h'+m[2]:''; }
+function opsAgoraHora(){ var d=new Date(); return String(d.getHours()).padStart(2,'0')+'h'+String(d.getMinutes()).padStart(2,'0'); }
+
+/* ── venda e meta de cada dia (mesma meta oficial do painel de vendas) ── */
+function opsFator(emp,mes,pl){
+  var cfg=vndCfg(emp,mes); if(cfg&&cfg.meta_mes!=null&&cfg.meta_mes>0) return 1;
+  var of=VND_META_OFICIAL[emp.id]&&VND_META_OFICIAL[emp.id][mes];
+  var est=of>0?of:((emp.escala&&emp.escala[mes])?emp.escala[mes]:pl.estipulada);
+  if(!pl.temMeta||!(pl.metaMes>0)||!(est>0)||Math.abs(pl.metaMes-est)<1) return 1;
+  return est/pl.metaMes;
+}
+function opsDia(emp,iso){
+  var mes=iso.substring(0,7), k=emp.id+'|'+mes, P=OPS_PLANO_CACHE[k];
+  if(!P){
+    var pl=vndPlano(emp,mes), f=opsFator(emp,mes,pl), m={};
+    pl.dias.forEach(function(d){ m[d.iso]={ aberto:d.aberto, meta:(d.meta||0)*f }; });
+    P=OPS_PLANO_CACHE[k]={ dias:m, temMeta:pl.temMeta };
+  }
+  var d=P.dias[iso]||{ aberto:false, meta:0 }, v=recValorDia(emp.id,iso);
+  return { iso:iso, aberto:d.aberto, meta:d.meta, temMeta:P.temMeta, venda:(v===''||v==null)?null:(Number(v)||0) };
+}
+function opsPeriodo(emp,de,ate){
+  var r={ de:de, ate:ate, venda:0, meta:0, lancados:0, abertos:0, faltam:0, pedidos:0, valorComPed:0, cmvV:0, cmvB:0, cmoV:0, cmoB:0, temMeta:false };
+  for(var iso=de; iso<=ate; iso=opsAdd(iso,1)){
+    var d=opsDia(emp,iso);
+    if(d.temMeta) r.temMeta=true;
+    r.meta+=d.meta; if(d.aberto) r.abertos++;
+    if(d.venda!=null){ r.venda+=d.venda; r.lancados++; } else if(d.aberto) r.faltam++;
+    if(emp.canais){
+      var cd=vndCanaisDia(emp,iso);
+      if(cd&&cd.canais){ var tk=vndTicket(emp,cd.canais,cd.pedidos||{}); r.pedidos+=tk.pedidos||0; r.valorComPed+=tk.valorComPed||0; }
+      if(cd&&cd.ind&&d.venda>0){
+        if(cd.ind.cmv!=null){ r.cmvV+=cd.ind.cmv*d.venda; r.cmvB+=d.venda; }
+        if(cd.ind.cmo!=null){ r.cmoV+=cd.ind.cmo*d.venda; r.cmoB+=d.venda; }
+      }
+    }
+  }
+  r.pct=(r.temMeta&&r.meta>0)?r.venda/r.meta:null;
+  r.ticket=r.pedidos?r.valorComPed/r.pedidos:null;
+  r.cmv=r.cmvB?r.cmvV/r.cmvB:null; r.cmo=r.cmoB?r.cmoV/r.cmoB:null;
+  return r;
+}
+/* períodos: dia, semana (seg→ref), quinzena (1–15 ou 16–fim, até ref), mês (1→ref) + comparações */
+function opsResultado(emp,ref,per){
+  var mes=ref.substring(0,7), dia=parseInt(ref.substring(8,10),10), de, cmp=[], rotulo;
+  if(per==='dia'){
+    de=ref; rotulo='Dia '+vndDm(ref);
+    var ant=opsPeriodo(emp,opsAdd(ref,-7),opsAdd(ref,-7)), soma=0, n=0;
+    for(var i=1;i<=4;i++){ var x=opsPeriodo(emp,opsAdd(ref,-7*i),opsAdd(ref,-7*i)); if(x.lancados){ soma+=x.venda; n++; } }
+    cmp.push({ t:'vs mesmo dia da semana passada', base:ant.lancados?ant.venda:null });
+    cmp.push({ t:'vs média das 4 últimas semanas', base:n?soma/n:null, n:n });
+  } else if(per==='semana'){
+    de=opsAdd(ref,-vndWd(ref)); rotulo='Semana '+vndDm(de)+' a '+vndDm(ref);
+    var len=opsDiasEntre(de,ref), wa=opsPeriodo(emp,opsAdd(de,-7),opsAdd(ref,-7)), s4=0, n4=0;
+    for(var j=1;j<=4;j++){ var y=opsPeriodo(emp,opsAdd(de,-7*j),opsAdd(de,-7*j+len)); if(y.lancados&&!y.faltam){ s4+=y.venda; n4++; } }
+    cmp.push({ t:'vs mesmo trecho da semana passada', base:(wa.lancados&&!wa.faltam)?wa.venda:null });
+    cmp.push({ t:'vs média das 4 semanas anteriores', base:n4?s4/n4:null, n:n4 });
+  } else if(per==='quinzena'){
+    de=dia<=15?mes+'-01':mes+'-16'; rotulo=(dia<=15?'1ª':'2ª')+' quinzena · '+vndDm(de)+' a '+vndDm(ref);
+    var lq=opsDiasEntre(de,ref), qde, qfim;
+    if(dia<=15){ var ma=opsMesAnt(mes); qde=ma+'-16'; qfim=opsAdd(qde,lq); if(qfim>opsFimMes(ma)) qfim=opsFimMes(ma); }
+    else { qde=mes+'-01'; qfim=opsAdd(qde,lq); if(qfim>mes+'-15') qfim=mes+'-15'; }
+    var qa=opsPeriodo(emp,qde,qfim);
+    cmp.push({ t:'vs mesmo trecho da quinzena anterior', base:(qa.lancados&&!qa.faltam)?qa.venda:null });
+  } else {
+    de=mes+'-01'; rotulo='Mês até '+vndDm(ref);
+    var mp=opsMesAnt(mes), fimAnt=mp+'-'+String(Math.min(dia,recDiasNoMes(mp))).padStart(2,'0'), mA=opsPeriodo(emp,mp+'-01',fimAnt);
+    cmp.push({ t:'vs mesmo período do mês anterior', base:(mA.lancados&&!mA.faltam)?mA.venda:null });
+  }
+  var r=opsPeriodo(emp,de,ref); r.rotulo=rotulo; r.cmp=cmp; r.per=per;
+  if(per==='mes'){ var c=vndCalcOficial(emp,ref); r.metaMes=c.plano.temMeta?c.plano.metaMes:null; r.projecao=c.plano.temMeta?c.projecao:null; }
+  return r;
+}
+function opsCorPct(p){ if(p==null) return 'nd'; return p>=VND_VERDE?'verde':(p>=VND_LARANJA?'laranja':'vermelho'); }
+function opsGauge(p,cor){
+  var k=OPS_COR[cor]||OPS_COR.nd, L=251.3, f=p==null?0:Math.max(0,Math.min(1,p));
+  return '<svg class="ops-gauge" viewBox="0 0 200 112" role="img" aria-label="'+(p==null?'sem meta':Math.round(p*100)+'% da meta')+'">'+
+    '<path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--s3)" stroke-width="16" stroke-linecap="round"></path>'+
+    (f>0?'<path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="'+k.c+'" stroke-width="16" stroke-linecap="round" stroke-dasharray="'+(L*f).toFixed(1)+' 260"></path>':'')+
+    '<text x="100" y="92" text-anchor="middle" fill="var(--tx)" font-size="38" font-weight="800">'+(p==null?'—':Math.round(p*100)+'%')+'</text></svg>';
+}
+function opsVar(v,b){ if(v==null||b==null||!(b>0)) return null; return v/b-1; }
+function opsVarTxt(x){ if(x==null) return 'sem base para comparar'; var s=Math.round(x*100); return (s>0?'+':'')+s+'%'; }
+
+/* ── Ouvidoria (Mercearia Liberdade): CSV publicado ── */
+function opsCsv(txt){
+  var rows=[], row=[], cur='', q=false;
+  for(var i=0;i<txt.length;i++){
+    var ch=txt.charAt(i);
+    if(q){ if(ch==='"'){ if(txt.charAt(i+1)==='"'){ cur+='"'; i++; } else q=false; } else cur+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===','){ row.push(cur); cur=''; }
+    else if(ch==='\n'){ row.push(cur); rows.push(row); row=[]; cur=''; }
+    else if(ch!=='\r') cur+=ch;
+  }
+  if(cur!==''||row.length){ row.push(cur); rows.push(row); }
+  return rows;
+}
+function opsCol(h){
+  var low=h.map(function(x){ return String(x||'').toLowerCase().trim(); });
+  for(var a=1;a<arguments.length;a++){ var t=arguments[a].toLowerCase(), i=low.indexOf(t); if(i>=0) return i; }
+  for(var b=1;b<arguments.length;b++){ var u=arguments[b].toLowerCase(); for(var j=0;j<low.length;j++) if(low[j].indexOf(u)>=0) return j; }
+  return -1;
+}
+function opsDataBR(s){ var m=String(s||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!m) return ''; var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[1]).padStart(2,'0'); }
+function ouvCarregar(forcar){
+  if(OUV_CARREGANDO) return OUV_CARREGANDO;
+  if(OUV_DADOS&&!forcar) return Promise.resolve(OUV_DADOS);
+  OUV_CARREGANDO=fetch(OPS_OUV_CSV+'&_='+Date.now(),{ method:'GET' }).then(function(r){ if(!r.ok) throw new Error('csv'); return r.text(); }).then(function(txt){
+    var rows=opsCsv(txt); OUV_CARREGANDO=null;
+    if(!rows.length){ OUV_FALHOU=true; return OUV_DADOS; }
+    var h=rows[0], iD=opsCol(h,'Data'), iS=opsCol(h,'Status'), iP=opsCol(h,'Plataforma'), iC=opsCol(h,'Categoria'), iM=opsCol(h,'Motivo'), iR=opsCol(h,'Responsável','Responsavel'), iDesc=opsCol(h,'Descrição do Feedback','Descrição','Descricao');
+    if(iD<0||iS<0){ OUV_FALHOU=true; return OUV_DADOS; }
+    var hj=hoje(), ab=[];
+    rows.slice(1).forEach(function(r){
+      var st=String(r[iS]||'').trim(), dt=opsDataBR(r[iD]);
+      if(!dt||!st||st==='Concluído'||st==='Cancelado') return;
+      ab.push({ data:dt, dias:opsDiasEntre(dt,hj), status:st, plataforma:iP>=0?String(r[iP]||'').trim():'', categoria:iC>=0?String(r[iC]||'').trim():'',
+        motivo:iM>=0?String(r[iM]||'').trim():'', resp:iR>=0?String(r[iR]||'').trim():'', desc:iDesc>=0?String(r[iDesc]||'').trim():'' });
+    });
+    ab.sort(function(a,b){ return b.dias-a.dias; });
+    OUV_DADOS={ abertos:ab.length, vencidos:ab.filter(function(x){ return x.dias>5; }).length, lista:ab };
+    OUV_LIDO_EM=opsAgoraHora(); OUV_FALHOU=false;
+    return OUV_DADOS;
+  }).catch(function(){ OUV_CARREGANDO=null; OUV_FALHOU=true; return OUV_DADOS; });
+  return OUV_CARREGANDO;
+}
+
+/* ── Situação agora: cada bloco devolve farol, texto, fonte e o que precisa de ação ── */
+function opsGtUni(emp){ return (GT_RESUMO&&GT_RESUMO.unidades||[]).filter(function(u){ return u.checkpoint_id===emp; })[0]||null; }
+function opsGtLido(){ return GT_RESUMO?'Gestão Técnica · lido às '+gtHora(GT_RESUMO.gerado_em):'Gestão Técnica'; }
+function opsSemGT(titulo){ return { titulo:titulo, cor:'off', status:GT_FALHOU?'Gestão Técnica não respondeu':'lendo a Gestão Técnica...', linha:'', fonte:'Gestão Técnica', acoes:[] }; }
+function opsPl(n,s,p){ return n+' '+(n===1?s:p); }
+function opsBlocoManut(casa){
+  if(!GT_RESUMO) return opsSemGT('🔧 Manutenção');
+  var u=opsGtUni(casa.emp); if(!u||!u.chamados) return { titulo:'🔧 Manutenção', cor:'nd', status:'casa não ligada na Gestão Técnica', linha:'', fonte:opsGtLido(), acoes:[] };
+  var ch=u.chamados, cor=ch.criticos>0?'vermelho':(ch.vencidos>0?'laranja':'verde');
+  var status=ch.criticos>0?opsPl(ch.criticos,'chamado crítico','chamados críticos'):(ch.vencidos>0?opsPl(ch.vencidos,'chamado vencido','chamados vencidos'):(ch.abertos>0?opsPl(ch.abertos,'chamado aberto no prazo','chamados abertos no prazo'):'Nenhum chamado aberto'));
+  var l0=(ch.lista||[])[0];
+  var acoes=(ch.lista||[]).filter(function(x){ return x.critico||x.vencido; }).map(function(x){
+    return { cor:x.critico?'vermelho':'laranja', titulo:x.titulo, sub:x.numero+' · '+x.status+(x.previsao_conclusao?' · previsto '+isoBR(x.previsao_conclusao):'')+(x.vencido&&x.previsao_conclusao?' · vencido há '+opsPl(opsDiasEntre(x.previsao_conclusao,hoje()),'dia','dias'):''),
+      resp:x.responsavel||'', link:x.link||OPS_GT_PAGINA, botao:'Abrir na Gestão Técnica' };
+  });
+  return { titulo:'🔧 Manutenção', cor:cor, status:status, linha:l0?l0.titulo+(l0.aberto_em?' · aberto em '+isoBR(String(l0.aberto_em).substring(0,10)):''):'', fonte:opsGtLido(), acoes:acoes };
+}
+function opsBlocoConf(casa){
+  if(!GT_RESUMO) return opsSemGT('🛡 Preventivas obrigatórias');
+  var u=opsGtUni(casa.emp); if(!u) return { titulo:'🛡 Preventivas obrigatórias', cor:'nd', status:'casa não ligada na Gestão Técnica', linha:'', fonte:opsGtLido(), acoes:[] };
+  var pc=u.preventivas_conformidade||[];
+  if(!pc.length) return { titulo:'🛡 Preventivas obrigatórias', cor:'nd', status:'Ainda não cadastradas', linha:'Dedetização, caixa d’água, coifa, PMOC e extintores', fonte:opsGtLido(),
+    acoes:[{ cor:'nd', titulo:'Cadastrar as preventivas obrigatórias', sub:'Na Gestão Técnica: Preventivas → Preventivas de conformidade', resp:'', link:OPS_GT_PAGINA, botao:'Abrir a Gestão Técnica' }] };
+  var acoes=[], ven=0, prox7=0, prox30=0, sd=0;
+  pc.forEach(function(p){
+    var dd=p.dias, s=p.situacao;
+    if(s==='vencida'){ ven++; acoes.push({ cor:'vermelho', titulo:p.nome+' vencida', sub:'Venceu em '+isoBR(p.proxima_execucao)+' · há '+opsPl(-dd,'dia','dias'), resp:p.responsavel||'', link:OPS_GT_PAGINA, botao:'Abrir a Gestão Técnica' }); }
+    else if(s==='sem_data'){ sd++; acoes.push({ cor:'nd', titulo:p.nome+' sem data', sub:'Informe a última execução na Gestão Técnica', resp:p.responsavel||'', link:OPS_GT_PAGINA, botao:'Abrir a Gestão Técnica' }); }
+    else if(s==='a_vencer'){ if(dd!=null&&dd<=7){ prox7++; acoes.push({ cor:'laranja', titulo:p.nome+' vence em '+opsPl(dd,'dia','dias'), sub:'Vence em '+isoBR(p.proxima_execucao), resp:p.responsavel||'', link:OPS_GT_PAGINA, botao:'Abrir a Gestão Técnica' }); } else prox30++; }
+  });
+  var cor=ven?'vermelho':(prox7?'laranja':(prox30?'amarelo':(sd?'nd':'verde')));
+  var status=ven?opsPl(ven,'vencida','vencidas'):(prox7?opsPl(prox7,'vence em até 7 dias','vencem em até 7 dias'):(prox30?opsPl(prox30,'vence em até 30 dias','vencem em até 30 dias'):(sd?opsPl(sd,'sem data','sem data'):'Todas em dia')));
+  return { titulo:'🛡 Preventivas obrigatórias', cor:cor, status:status, linha:pc.length+' cadastradas'+(sd&&(ven||prox7||prox30)?' · '+sd+' sem data':''), fonte:opsGtLido(), acoes:acoes };
+}
+function opsBlocoDem(casa){
+  if(!GT_RESUMO) return opsSemGT('🧪 Demandas técnicas');
+  var u=opsGtUni(casa.emp); if(!u||u.demandas==null) return null;   /* casa sem módulo de demandas: o bloco não aparece */
+  var d=u.demandas, cor=d.vencidas>0?'laranja':'verde';
+  return { titulo:'🧪 Demandas técnicas', cor:cor, status:d.vencidas>0?opsPl(d.vencidas,'vencida','vencidas'):(d.abertas>0?opsPl(d.abertas,'aberta no prazo','abertas no prazo'):'Nenhuma aberta'),
+    linha:opsPl(d.abertas,'aberta','abertas')+' no total', fonte:opsGtLido(),
+    acoes:d.vencidas>0?[{ cor:'laranja', titulo:opsPl(d.vencidas,'demanda técnica vencida','demandas técnicas vencidas'), sub:'Cobrar o Léo ou o responsável na Gestão Técnica', resp:'', link:OPS_GT_PAGINA, botao:'Abrir a Gestão Técnica' }]:[] };
+}
+function opsBlocoComp(casa){
+  if(REUNIOES_CACHE===null) return { titulo:'✅ Compromissos', cor:'off', status:'lendo os compromissos...', linha:'', fonte:'Compromissos', acoes:[] };
+  var l=reuCompAtivos().filter(function(t){ var r=reuAchar(t.origem); return r&&r.empresa===casa.reu&&tarAberta(t); });
+  var atr=l.filter(function(t){ return reuFarol(t).c==='vermelho'; }), ris=l.filter(function(t){ return reuFarol(t).c==='amarelo'; });
+  var cor=atr.length?'vermelho':(ris.length?'amarelo':'verde');
+  var acoes=atr.concat(ris).map(function(t){ var f=reuFarol(t);
+    return { cor:f.c==='vermelho'?'vermelho':'amarelo', titulo:t.acao, sub:(f.c==='vermelho'?'Atrasado · prazo ':'Em risco · prazo ')+(tarPrazoIso(t)?isoBR(tarPrazoIso(t)):'—')+' · '+t.origem, resp:t.donoNome||'', view:'compromissos', botao:'Ver compromisso' }; });
+  return { titulo:'✅ Compromissos', cor:cor, status:atr.length?opsPl(atr.length,'atrasado','atrasados'):(ris.length?opsPl(ris.length,'em risco','em risco'):(l.length?opsPl(l.length,'aberto no prazo','abertos no prazo'):'Nenhum aberto')),
+    linha:'Das reuniões de '+casa.reu, fonte:'Compromissos'+(REU_OK_TAR?'':' (leitura incompleta)'), acoes:acoes };
+}
+function opsBlocoCliente(casa){
+  if(!casa.ouv) return null;   /* só a Mercearia usa a Ouvidoria hoje */
+  if(!OUV_DADOS) return { titulo:'⭐ Cliente', cor:'off', status:OUV_FALHOU?'Ouvidoria não respondeu':'lendo a Ouvidoria...', linha:'', fonte:'Ouvidoria', acoes:[] };
+  var o=OUV_DADOS, cor=o.vencidos>0?'laranja':'verde';
+  var acoes=o.lista.filter(function(x){ return x.dias>5; }).map(function(x){
+    return { cor:'laranja', titulo:(x.categoria||'Feedback')+(x.plataforma?' · '+x.plataforma:'')+(x.motivo?' · '+x.motivo:''), sub:'Aberto em '+isoBR(x.data)+' · '+opsPl(x.dias,'dia','dias')+' sem conclusão · '+x.status, resp:x.resp, link:OPS_OUV_PAGINA, botao:'Abrir a Ouvidoria' }; });
+  return { titulo:'⭐ Cliente', cor:cor, status:o.vencidos>0?opsPl(o.vencidos,'feedback vencido','feedbacks vencidos'):(o.abertos?opsPl(o.abertos,'em tratamento','em tratamento'):'Nenhum feedback aberto'),
+    linha:opsPl(o.abertos,'aberto','abertos')+' · vencido = mais de 5 dias', fonte:'Ouvidoria · lido às '+OUV_LIDO_EM, acoes:acoes };
+}
+/* Controle de Produção e Extras: entram pelo resumo_ops quando a ampliação estiver no ar */
+function opsProd(emp){ return (GT_RESUMO&&GT_RESUMO.producao||[]).filter(function(p){ return p.checkpoint_id===emp; })[0]||null; }
+function opsBlocoProd(casa,ref){
+  var t='📦 Desperdício e estoque', un=PROD_UN_EMP[casa.emp];
+  if(!un) return null;   /* casa fora do Controle de Produção: o bloco não aparece */
+  if(!PROD_DB) return { titulo:t, cor:'off', status:PROD_FALHOU?'Controle de Produção não respondeu':'lendo o Controle de Produção...', linha:'', fonte:'Controle de Produção', acoes:[] };
+  var dia=prodDesp([un],ref,ref), e=prodEstoque(un), oc=prodObsCriticas(un,7), sem=prodDesp([un],opsAdd(ref,-6),ref), acoes=[];
+  oc.forEach(function(o){ acoes.push({ cor:o.impacto==='Crítico'?'vermelho':'laranja', titulo:(o.produto_nome||o.tipo||'Observação')+' · impacto '+o.impacto, sub:String(o.descricao||'').substring(0,120)+' · '+isoBR(prodDiaDe(o.data_hora)), resp:o.responsavel||'', link:'', botao:'' }); });
+  e.repor.forEach(function(i){ acoes.push({ cor:'laranja', titulo:i.produto+' abaixo do mínimo', sub:'Saldo '+String(i.saldo).replace('.',',')+' · mínimo '+String(i.minimo).replace('.',',')+(i.medida?' '+i.medida:''), resp:'', link:'', botao:'' }); });
+  var crit=oc.filter(function(o){ return o.impacto==='Crítico'; }).length;
+  var cor=crit?'vermelho':((e.repor.length||oc.length)?'laranja':(e.atencao?'amarelo':(dia?'info':'nd')));
+  var causa=''; if(sem){ var cs=Object.keys(sem.causa).sort(function(a,b){ return sem.causa[b]-sem.causa[a]; }); causa=cs[0]?' · 7 dias: '+prodKgTxt(sem.kg)+', mais por '+cs[0].toLowerCase():''; }
+  return { titulo:t, cor:cor, status:dia?prodKgTxt(dia.kg)+' de desperdício em '+vndDm(ref):'Nenhum descarte registrado em '+vndDm(ref),
+    linha:opsPl(e.repor.length,'item abaixo do mínimo','itens abaixo do mínimo')+(e.atencao?' · '+e.atencao+' perto do mínimo':'')+(e.semCont?' · '+e.semCont+' sem contagem recente':'')+causa,
+    fonte:'Controle de Produção · lido às '+PROD_LIDO_HORA, acoes:acoes };
+}
+/* Extras: ?modulo=extras&action=resumo_checkpoint (sem dado pessoal, cache de 1 min no servidor) */
+var EXT_URL = 'https://script.google.com/macros/s/AKfycbwBc-EXOlX-SpXNGfYc0g0JekacWor2ty7BHzQ3LJEzYTh6Pg7PALbe26TgjzJZ_-eY/exec?modulo=extras&action=resumo_checkpoint';
+var EXT_PAGINA = 'https://rodsilveira-rs.github.io/plus-liberdade/Index_Extra.html';
+var EXT_RESUMO = null, EXT_CARREGANDO = null, EXT_LIDO_EM = 0, EXT_FALHOU = false;
+function extCarregar(forcar){
+  if(EXT_CARREGANDO) return EXT_CARREGANDO;
+  if(EXT_RESUMO&&!forcar&&(Date.now()-EXT_LIDO_EM)<60000) return Promise.resolve(EXT_RESUMO);
+  EXT_CARREGANDO=fetch(EXT_URL+(forcar?'&fresh=1':'')+'&_='+Date.now(),{ method:'GET' }).then(function(r){ return r.json(); }).then(function(j){
+    EXT_CARREGANDO=null;
+    if(j&&j.ok&&j.extras){ EXT_RESUMO=j; EXT_LIDO_EM=Date.now(); EXT_FALHOU=false; } else EXT_FALHOU=true;
+    return EXT_RESUMO;
+  }).catch(function(){ EXT_CARREGANDO=null; EXT_FALHOU=true; return EXT_RESUMO; });
+  return EXT_CARREGANDO;
+}
+function opsBlocoExtras(casa,ref){
+  var t='👥 Extras';
+  if(!EXT_RESUMO) return { titulo:t, cor:'off', status:EXT_FALHOU?'Extras não respondeu':'lendo os Extras...', linha:'', fonte:'Extras', acoes:[] };
+  var x=(EXT_RESUMO.extras||[]).filter(function(e){ return e.checkpoint_id===casa.emp; })[0];
+  var fonte='Extras · lido às '+gtHora(EXT_RESUMO.gerado_em);
+  if(!x) return { titulo:t, cor:'nd', status:'casa não ligada nos Extras', linha:'', fonte:fonte, acoes:[] };
+  var dias=x.dias||[], hj=hoje(), de7=opsAdd(ref,-6), acoes=[];
+  var d=dias.filter(function(z){ return z.data===ref; })[0];
+  var sem=dias.filter(function(z){ return z.data>=de7&&z.data<=ref; });
+  var n7=0, c7=0, f7=0, mot={};
+  sem.forEach(function(z){ n7+=Number(z.preenchidas)||0; c7+=Number(z.custo)||0; f7+=Number(z.faltas)||0; (z.por_motivo||[]).forEach(function(m){ mot[m.motivo]=(mot[m.motivo]||0)+(Number(m.n)||0); }); });
+  var mtop=Object.keys(mot).sort(function(a,b){ return mot[b]-mot[a]; })[0];
+  /* vagas de hoje em diante ainda sem gente */
+  dias.filter(function(z){ return z.data>=hj&&(Number(z.vagas)||0)>(Number(z.preenchidas)||0); }).forEach(function(z){
+    var fa=(Number(z.vagas)||0)-(Number(z.preenchidas)||0), perto=opsDiasEntre(hj,z.data)<=1;
+    acoes.push({ cor:perto?'laranja':'amarelo', titulo:opsPl(fa,'vaga de extra sem preencher','vagas de extra sem preencher')+' para '+(z.data===hj?'hoje':vndDm(z.data)), sub:opsPl(Number(z.preenchidas)||0,'preenchida','preenchidas')+' de '+opsPl(Number(z.vagas)||0,'vaga','vagas'), resp:'', link:EXT_PAGINA, botao:'Abrir os Extras' });
+  });
+  var cor='info', status;
+  if(d){
+    var falt=Math.max(0,(Number(d.vagas)||0)-(Number(d.preenchidas)||0));
+    status=opsPl(Number(d.preenchidas)||0,'extra','extras')+' em '+vndDm(ref)+(falt?' · '+opsPl(falt,'vaga sem preencher','vagas sem preencher'):'')+(d.faltas?' · '+opsPl(d.faltas,'falta','faltas'):'');
+    if(d.faltas>0||falt>0) cor='laranja';
+    if(d.faltas>0) acoes.push({ cor:'laranja', titulo:opsPl(d.faltas,'extra faltou','extras faltaram')+' em '+vndDm(ref), sub:'Confira a escala nos Extras', resp:'', link:EXT_PAGINA, botao:'Abrir os Extras' });
+  } else status='Sem extras em '+vndDm(ref);
+  if(cor==='info'&&acoes.some(function(a){ return a.cor==='laranja'; })) cor='laranja';
+  else if(cor==='info'&&acoes.length) cor='amarelo';
+  return { titulo:t, cor:cor, status:status, linha:sem.length?'7 dias: '+opsPl(n7,'extra','extras')+' · '+recMoeda(c7)+(f7?' · '+opsPl(f7,'falta','faltas'):'')+(mtop?' · mais por '+mtop.toLowerCase():''):'Nenhum extra nos últimos 7 dias', fonte:fonte, acoes:acoes };
+}
+function opsBlocoRotinas(){ return { titulo:'✅ Rotinas (checklists)', cor:'off', status:'conexão com o Checklist na próxima etapa', linha:'', fonte:'Checklist Digital', acoes:[] }; }
+function opsBlocos(casa,ref){
+  return [opsBlocoManut(casa), opsBlocoConf(casa), opsBlocoDem(casa), opsBlocoComp(casa), opsBlocoCliente(casa), opsBlocoProd(casa,ref), opsBlocoExtras(casa,ref), opsBlocoRotinas()].filter(Boolean);
+}
+function opsRefCasa(casa){ var emp=vndEmp(casa.emp); return OPS_REF[casa.emp]||(emp?vndRefEmp(emp,ontem()):ontem()); }
+
+/* ── tela ── */
+function painelOps(){
+  var cs=opsCasasVisiveis();
+  if(!cs.length){ el('painel').innerHTML='<div class="card"><div class="ct">Sem acesso</div><p style="color:var(--mu)">Seu usuário não está ligado a nenhuma casa.</p></div>'; return; }
+  if(!OPS_SEL||(!opsCasa(OPS_SEL)&&OPS_SEL!=='geral')||(OPS_SEL==='geral'&&!opsVeGeral())||(OPS_SEL!=='geral'&&cs.filter(function(c){ return c.emp===OPS_SEL; }).length===0)) OPS_SEL=opsVeGeral()?'geral':cs[0].emp;
+  el('painel').innerHTML='<div class="card ops"><div class="ops-h"><div class="sec" style="margin:0">🏪 Operações das casas</div><span class="ops-cob" id="ops-cob"></span></div>'+
+    '<div class="ops-chips" id="ops-chips"></div><div id="ops-corpo"><div class="ops-vazio">⏳ lendo vendas, Gestão Técnica, compromissos e Ouvidoria...</div></div></div>';
+  opsChips();
+  var pend=[vndCarregarTudo(false), gtCarregar(), ouvCarregar(), prodCarregar(), extCarregar()];
+  if(REUNIOES_CACHE===null&&typeof reuCarregar==='function') pend.push(reuCarregar());
+  Promise.all(pend).then(opsPintar, opsPintar);
+}
+function opsChips(){
+  var b=el('ops-chips'); if(!b) return;
+  var cs=opsCasasVisiveis(), h=opsVeGeral()?'<button type="button" class="'+(OPS_SEL==='geral'?'on':'')+'" onclick="opsIr(\'geral\')">Visão geral</button>':'';
+  h+=cs.map(function(c){ return '<button type="button" class="'+(OPS_SEL===c.emp?'on':'')+'" onclick="opsIr(\''+c.emp+'\')">'+esc(c.nome)+'</button>'; }).join('');
+  b.innerHTML=h;
+}
+function opsIr(sel){ OPS_SEL=sel; opsChips(); opsPintar(); }
+function opsPer(p){ OPS_PER=p; opsPintar(); }
+function opsTrocarRef(emp,v){ if(v) OPS_REF[emp]=v; opsPintar(); }
+function opsRecarregar(){
+  var b=el('ops-corpo'); if(b) b.style.opacity='.5';
+  Promise.all([vndCarregarTudo(true), gtCarregar(true), ouvCarregar(true), prodCarregar(true), extCarregar(true), (typeof reuCarregar==='function'?reuCarregar():null)]).then(function(){ if(b) b.style.opacity=''; opsPintar(); });
+}
+function opsPintar(){
+  var box=el('ops-corpo'); if(!box) return;
+  OPS_PLANO_CACHE={};
+  if(OPS_SEL==='geral') box.innerHTML=opsGeralHTML();
+  else { var casa=opsCasa(OPS_SEL); box.innerHTML=casa?opsCasaHTML(casa):''; }
+}
+function opsDot(cor){ var k=OPS_COR[cor]||OPS_COR.nd; return cor==='off'?'<span class="ops-dot ops-off" title="'+k.t+'">🔌</span>':cor==='nd'?'<span class="ops-dot ops-nd" title="'+k.t+'"></span>':'<span class="ops-dot" style="background:'+k.c+'" title="'+k.t+'"></span>'; }
+function opsAcaoHTML(a,casa){
+  var bt='';
+  if(a.link) bt='<a class="ops-bt" href="'+esc(a.link)+'" target="_blank" rel="noopener">'+esc(a.botao||'Abrir')+'</a>';
+  else if(a.view) bt='<button type="button" class="ops-bt" onclick="irPara(\''+a.view+'\',true)">'+esc(a.botao||'Ver')+'</button>';
+  return '<div class="ops-ac">'+opsDot(a.cor)+'<div class="ops-ac-m">'+(casa?'<div class="ops-ac-casa">'+esc(casa.nome.toUpperCase())+'</div>':'')+
+    '<div class="ops-ac-t">'+esc(a.titulo)+'</div><div class="ops-ac-s">'+esc(a.sub)+'</div>'+
+    (function(){ var pr=[]; if(a.resp&&!(casa&&opsNome(casa.resp)===a.resp)) pr.push('Quem trata: '+a.resp); if(casa) pr.push(opsDonoTxt(casa)); return pr.length?'<div class="ops-ac-s">'+esc(pr.join(' · '))+'</div>':''; })()+'</div>'+bt+'</div>';
+}
+function opsCasaHTML(casa){
+  var emp=vndEmp(casa.emp); if(!emp) return '';
+  var ref=opsRefCasa(casa), r=opsResultado(emp,ref,OPS_PER), cor=opsCorPct(r.pct), k=OPS_COR[cor];
+  var per=[['dia','Dia'],['semana','Semana'],['quinzena','Quinzena'],['mes','Mês']].map(function(p){ return '<button type="button" class="'+(OPS_PER===p[0]?'on':'')+'" onclick="opsPer(\''+p[0]+'\')">'+p[1]+'</button>'; }).join('');
+  var num=function(t,v,sub){ return '<div class="ops-n"><small>'+t+'</small><b>'+v+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>'; };
+  var custos=VND_CUSTOS_EMP[emp.id]?num('CMV · CMO (média do período)',(r.cmv==null?'—':kdFmt(r.cmv,'%'))+' · '+(r.cmo==null?'—':kdFmt(r.cmo,'%')),r.cmvB?'':'não informado no período'):'';
+  var tk=emp.canais?num('Ticket médio (venda ÷ pedidos)',r.ticket==null?'—':recMoeda(r.ticket),r.pedidos?opsPl(r.pedidos,'pedido','pedidos'):'pedidos não informados'):'';
+  var cmpH=r.cmp.map(function(c){ var x=r.faltam?null:opsVar(r.venda,c.base), tx=r.faltam?'compara quando todos os dias forem lançados':opsVarTxt(x);
+    return '<div class="ops-cmp"><span>'+c.t+(c.n!=null&&c.n<4&&c.base!=null?' ('+c.n+' de 4)':'')+'</span><b style="color:'+(x==null?'var(--mu)':(x>=0?'var(--ok)':'#ff6b62'))+'">'+tx+'</b></div>'; }).join('');
+  var mesH=r.per==='mes'&&r.metaMes?'<div class="ops-cmp"><span>Projeção do mês · meta '+recMoeda(r.metaMes)+'</span><b>'+recMoeda(r.projecao)+'</b></div>':'';
+  var res='<div class="ops-box"><div class="ops-bh"><b>Resultado</b><label class="ops-ref">até <input type="date" value="'+ref+'" max="'+hoje()+'" onchange="opsTrocarRef(\''+casa.emp+'\',this.value)"></label></div>'+
+    '<div class="ops-per">'+per+'</div>'+
+    '<div class="ops-res"><div class="ops-g">'+opsGauge(r.pct,cor)+'<div class="ops-g-t" style="color:'+k.c+'">'+(r.pct==null?'sem meta no período':(cor==='verde'?'No verde':(cor==='laranja'?'Atenção':'Abaixo do ritmo')))+'</div><div class="ops-g-s">'+esc(r.rotulo)+'</div></div>'+
+    '<div class="ops-ns">'+num('Venda',r.lancados?recMoeda(r.venda):'não lançada',r.faltam?'parcial · '+opsPl(r.faltam,'dia sem lançamento','dias sem lançamento'):'')+num('Meta',r.temMeta?recMoeda(r.meta):'sem meta')+tk+custos+'</div></div>'+
+    cmpH+mesH+'</div>';
+  var bl=opsBlocos(casa,ref), lig=bl.filter(function(b){ return b.cor!=='off'; }).length;
+  setTxt('ops-cob','Fontes ligadas: '+lig+' de '+bl.length);
+  var blH=bl.map(function(b){ var c=OPS_COR[b.cor]||OPS_COR.nd;
+    return '<div class="ops-b ops-b-'+b.cor+'"><div class="ops-b-h">'+opsDot(b.cor)+'<b>'+esc(b.titulo)+'</b></div><div class="ops-b-st" style="color:'+(b.cor==='nd'||b.cor==='off'?'var(--mu)':c.c)+'">'+esc(b.status)+'</div>'+
+      (b.linha?'<div class="ops-b-l">'+esc(b.linha)+'</div>':'')+'<div class="ops-b-f">'+esc(b.fonte)+'</div></div>'; }).join('');
+  var ac=[]; bl.forEach(function(b){ ac=ac.concat(b.acoes||[]); });
+  var ord={ vermelho:0, laranja:1, amarelo:2, nd:3 }; ac.sort(function(a,b){ return (ord[a.cor]||9)-(ord[b.cor]||9); });
+  return '<div class="ops-dono">'+esc(opsDonoTxt(casa))+'</div>'+res+
+    '<div class="ops-box"><div class="ops-bh"><b>Situação agora</b><button type="button" class="ops-rl" onclick="opsRecarregar()">↻ atualizar</button></div><div class="ops-grid">'+blH+'</div></div>'+
+    '<div class="ops-box"><div class="ops-bh"><b>Precisa de ação</b><span class="ops-mu">'+(ac.length?ac.length:'nada')+'</span></div>'+
+    (ac.length?ac.map(function(a){ return opsAcaoHTML(a,null); }).join(''):'<div class="ops-vazio">Tudo em dia nesta casa. 👏</div>')+'</div>'+
+    '<div class="ops-nota">Dado não lançado aparece como "não informado", nunca como zero. 🔌 = fonte ainda não ligada ou fora do ar.</div>';
+}
+function opsGeralHTML(){
+  var cs=opsCasasVisiveis(), tot={ vermelho:0, laranja:0, amarelo:0, nd:0, off:0 }, linhas={}, ordem=[], exc=[];
+  cs.forEach(function(casa){
+    var emp=vndEmp(casa.emp), ref=opsRefCasa(casa);
+    var c=emp?vndCalcOficial(emp,vndRefEmp(emp,ontem())):null, cv=c?(c.cor==='verde'||c.cor==='laranja'||c.cor==='vermelho'?c.cor:'nd'):'nd';
+    var bl=[{ titulo:'📊 Venda × meta (mês)', cor:cv, acoes:cv==='vermelho'?[{ cor:'vermelho', titulo:'Venda abaixo de 70% do ritmo', sub:'Ritmo do mês '+vndPct(c.ritmo)+' · projeção '+recMoeda(c.projecao), resp:'', view:'vendas', botao:'Ver vendas' }]:[] }].concat(opsBlocos(casa,ref));
+    bl.forEach(function(b){
+      if(!linhas[b.titulo]){ linhas[b.titulo]={}; ordem.push(b.titulo); }
+      linhas[b.titulo][casa.emp]=b.cor;
+      if(tot[b.cor]!=null) tot[b.cor]++;
+      (b.acoes||[]).forEach(function(a){ if(a.cor==='vermelho'||a.cor==='laranja') exc.push({ a:a, casa:casa }); });
+    });
+  });
+  exc.sort(function(x,y){ return (x.a.cor==='vermelho'?0:1)-(y.a.cor==='vermelho'?0:1); });
+  setTxt('ops-cob','');
+  var cab='<tr><th></th>'+cs.map(function(c){ return '<th>'+esc(c.nome.replace('Mercearia ',''))+'</th>'; }).join('')+'</tr>';
+  var corpo=ordem.map(function(t){ return '<tr><td>'+esc(t)+'</td>'+cs.map(function(c){ var v=linhas[t][c.emp]; return '<td>'+(v?opsDot(v):'<span class="ops-mu">—</span>')+'</td>'; }).join('')+'</tr>'; }).join('');
+  return '<div class="ops-cont">'+
+      '<div><b style="color:#ff6b62">'+tot.vermelho+'</b><small>críticos</small></div>'+
+      '<div><b style="color:var(--warn)">'+(tot.laranja+tot.amarelo)+'</b><small>em atenção</small></div>'+
+      '<div><b style="color:var(--mu)">'+tot.nd+'</b><small>sem dado</small></div>'+
+      '<div><b style="color:var(--mu)">'+tot.off+'</b><small>🔌 sem conexão</small></div></div>'+
+    '<div class="ops-box ops-mx"><table><thead>'+cab+'</thead><tbody>'+corpo+'</tbody></table>'+
+      '<div class="ops-leg">🟢 em dia · 🟡🟠 atenção · 🔴 crítico · ⚪ sem dado · 🔌 sem conexão · 🔵 informativo · — não se aplica</div></div>'+
+    '<div class="ops-box"><div class="ops-bh"><b>Exceções que exigem ação</b><span class="ops-mu">só 🔴 e 🟠</span></div>'+
+      (exc.length?exc.map(function(e){ return opsAcaoHTML(e.a,e.casa); }).join(''):'<div class="ops-vazio">Nenhuma exceção crítica agora. 👏</div>')+'</div>'+
+    '<div class="ops-nota">Cada casa tem o seu responsável. A supervisão acompanha e cobra; quem executa é o responsável.</div>';
+}
+/* estilo do módulo */
+(function(){
+  try{
+    var css='.ops-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.ops-cob{font-size:.76rem;color:var(--mu)}'+
+    '.ops-chips,.ops-per{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.ops-chips button,.ops-per button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--s3);background:var(--sf);color:var(--mu);font-weight:600;font-size:.84rem;font-family:inherit;cursor:pointer}'+
+    '.ops-chips button.on,.ops-per button.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}.ops-per{margin:8px 0 4px;flex-wrap:nowrap}.ops-per button{flex:1;border-radius:10px;padding:0 4px;min-width:0}'+
+    '.ops-dono{font-size:.8rem;color:var(--mu);margin:0 0 10px}.ops-box{background:var(--sf);border:1px solid var(--s2);border-radius:14px;padding:14px;margin:0 0 12px}'+
+    '.ops-bh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}.ops-bh b{font-size:1rem}.ops-ref{font-size:.78rem;color:var(--mu)}.ops-ref input{background:var(--bg);color:var(--tx);border:1px solid var(--s3);border-radius:8px;padding:4px 6px}'+
+    '.ops-res{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.ops-g{flex:1 1 200px;text-align:center}.ops-gauge{width:100%;max-width:230px;display:block;margin:0 auto}.ops-gauge text{font-family:inherit}.ops-g-t{font-weight:700;font-size:.9rem}.ops-g-s{font-size:.76rem;color:var(--mu)}'+
+    '.ops-ns{flex:2 1 240px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ops-n{background:var(--s2);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:2px;min-width:0}.ops-n small{font-size:.72rem;color:var(--mu)}.ops-n b{font-size:1rem;overflow-wrap:anywhere}'+
+    '.ops-cmp{display:flex;justify-content:space-between;gap:10px;font-size:.82rem;padding:7px 0 0;margin-top:7px;border-top:1px solid var(--s2)}.ops-cmp span{color:var(--mu)}'+
+    '.ops-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}.ops-b{background:var(--s2);border-radius:12px;padding:11px;display:flex;flex-direction:column;gap:4px}.ops-b-h{display:flex;align-items:center;gap:8px}.ops-b-h b{font-size:.9rem}.ops-b-st{font-weight:600;font-size:.86rem}.ops-b-l{font-size:.78rem;color:var(--mu)}.ops-b-f{font-size:.68rem;color:var(--mu2);letter-spacing:.3px;margin-top:auto}'+
+    '.ops-dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}.ops-nd{border:2px solid var(--mu2);box-sizing:border-box}.ops-off{width:auto;height:auto;font-size:.8rem;line-height:1}'+
+    '.ops-ac{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--s2)}.ops-ac:first-of-type{border-top:0}.ops-ac-m{flex:1;min-width:0}.ops-ac-casa{font-size:.68rem;color:var(--mu);font-weight:700;letter-spacing:.5px}.ops-ac-t{font-weight:600;font-size:.88rem}.ops-ac-s{font-size:.76rem;color:var(--mu)}'+
+    '.ops-bt{min-height:40px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;border:1px solid var(--blue);background:transparent;color:var(--blue);font-weight:600;font-size:.76rem;font-family:inherit;text-decoration:none;white-space:nowrap;cursor:pointer}'+
+    '.ops-rl{background:transparent;border:1px solid var(--s3);color:var(--mu);border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;font-size:.76rem}'+
+    '.ops-mu{color:var(--mu);font-size:.78rem}.ops-vazio{color:var(--mu);font-size:.84rem;padding:8px 0}.ops-nota{font-size:.74rem;color:var(--mu2);text-align:center;margin:6px 0 2px}'+
+    '.ops-cont{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}.ops-cont div{background:var(--sf);border:1px solid var(--s2);border-radius:12px;padding:10px;text-align:center}.ops-cont b{display:block;font-size:1.5rem}.ops-cont small{font-size:.72rem;color:var(--mu)}'+
+    '.ops-mx{overflow-x:auto}.ops-mx table{width:100%;border-collapse:collapse;font-size:.8rem}.ops-mx th{color:var(--mu);font-weight:700;padding:4px 4px 8px;text-align:center}.ops-mx td{padding:8px 4px;border-top:1px solid var(--s2);text-align:center}.ops-mx td:first-child{text-align:left;font-weight:600}.ops-leg{font-size:.72rem;color:var(--mu);margin-top:8px}'+
+    '@media (max-width:520px){.ops-cont b{font-size:1.2rem}.ops-mx table{font-size:.74rem}.ops-mx td:first-child{min-width:120px}}';
+    var st=document.createElement('style'); st.id='ops-css'; st.textContent=css; document.head.appendChild(st);
+  }catch(e){}
+})();
+
+/* ══════════════════════════════════════════════════════════════
+   CONTROLE DE PRODUÇÃO — leitura para o Checkpoint (dez/2026)
+   Lê o mesmo ?action=load que o próprio Controle de Produção usa
+   (só leitura, sem login) e aplica as MESMAS regras da tela dele:
+   fcCalc() para o aproveitamento e situacao()/minOf() para o estoque.
+   Mudou a regra lá, mude aqui.
+   Unidades do Controle de Produção: ML = Mercearia Liberdade, GG = Gogui, CP = Cozinha de Produção.
+   ══════════════════════════════════════════════════════════════ */
+var PROD_URL = 'https://script.google.com/macros/s/AKfycbwBc-EXOlX-SpXNGfYc0g0JekacWor2ty7BHzQ3LJEzYTh6Pg7PALbe26TgjzJZ_-eY/exec?action=load';
+var PROD_UN_EMP = { emp_mercearia:'ML', emp_gogui:'GG' };
+var PROD_UN_NOME = { ML:'Mercearia', GG:'Gogui', CP:'Cozinha de Produção' };
+var PROD_DB = null, PROD_CARREGANDO = null, PROD_LIDO_EM = 0, PROD_LIDO_HORA = '', PROD_FALHOU = false;
+function prodCarregar(forcar){
+  if(PROD_CARREGANDO) return PROD_CARREGANDO;
+  if(PROD_DB&&!forcar&&(Date.now()-PROD_LIDO_EM)<120000) return Promise.resolve(PROD_DB);
+  PROD_CARREGANDO=fetch(PROD_URL+'&t='+Date.now(),{ method:'GET' }).then(function(r){ return r.json(); }).then(function(j){
+    PROD_CARREGANDO=null;
+    if(j&&j.ok&&j.data){ PROD_DB=j.data; PROD_LIDO_EM=Date.now(); PROD_LIDO_HORA=opsAgoraHora(); PROD_FALHOU=false; } else PROD_FALHOU=true;
+    return PROD_DB;
+  }).catch(function(){ PROD_CARREGANDO=null; PROD_FALHOU=true; return PROD_DB; });
+  return PROD_CARREGANDO;
+}
+/* número no formato do Controle de Produção (aceita 1.234,5 e 1234.5) */
+function prodNum(v){
+  if(v===''||v===null||v===undefined) return NaN;
+  if(typeof v==='number') return v;
+  var s=String(v).trim(); if(s.indexOf(',')>=0) s=s.replace(/\./g,'').replace(',','.');
+  return s===''?NaN:Number(s);
+}
+function prodR3(x){ return Math.round(x*1000)/1000; }
+function prodTab(t){ return (PROD_DB&&PROD_DB[t])||[]; }
+function prodDiaDe(dh){ return String(dh||'').substring(0,10); }
+function prodAtivo(r){ return r&&r.status!=='cancelado'; }
+/* desperdício (kg) por unidade num período; null quando não há nenhum registro */
+function prodDesp(uns,de,ate){
+  var r={ kg:0, n:0, por:{}, causa:{} };
+  prodTab('desperdicios').forEach(function(d){
+    var dia=prodDiaDe(d.data_hora);
+    if(!prodAtivo(d)||uns.indexOf(d.unidade)<0||dia<de||dia>ate) return;
+    var kg=prodNum(d.kg); if(isNaN(kg)) return;
+    r.kg+=kg; r.n++; r.por[d.unidade]=(r.por[d.unidade]||0)+kg;
+    var c=d.causa||'Não informado'; r.causa[c]=(r.causa[c]||0)+kg;
+  });
+  if(!r.n) return null;
+  r.kg=prodR3(r.kg); Object.keys(r.por).forEach(function(k){ r.por[k]=prodR3(r.por[k]); });
+  return r;
+}
+/* aproveitamento do pré-preparo pela regra de fcCalc(): perda real = perda + aparas descartadas */
+function prodFc(uns,de,ate){
+  var r={ bruto:0, liquido:0, perda:0, n:0, acima:0 };
+  prodTab('fc').forEach(function(x){
+    var dia=prodDiaDe(x.data_hora);
+    if(!prodAtivo(x)||uns.indexOf(x.unidade)<0||dia<de||dia>ate) return;
+    var bruto=prodNum(x.bruto), liquido=prodNum(x.liquido);
+    if(!(bruto>0)||!(liquido>0)) return;
+    var aparas=isNaN(prodNum(x.aparas))?0:prodNum(x.aparas), perda=isNaN(prodNum(x.perda))?0:prodNum(x.perda);
+    var perdaTotal=perda+(x.destino_aparas==='Descartado'?aparas:0);
+    r.bruto+=bruto; r.liquido+=liquido; r.perda+=perdaTotal; r.n++;
+    var padrao=prodNum(x.fc_padrao); if(padrao>0&&(bruto/liquido)>padrao*1.05) r.acima++;
+  });
+  if(!r.n) return null;
+  r.aproveit=(r.bruto-r.perda)/r.bruto*100;   /* % aproveitável (limpo + subprodutos) */
+  r.limpo=r.liquido/r.bruto*100;
+  return r;
+}
+/* estoque pela última contagem de cada produto, regra de situacao() */
+function prodEstoque(un){
+  var last={}, hj=hoje(), out={ repor:[], atencao:0, ok:0, semCont:0, semMin:0, total:0, ultima:'' };
+  prodTab('contagens').forEach(function(c){
+    if(!prodAtivo(c)||c.unidade!==un) return;
+    if(!last[c.produto_id]||String(c.data_hora)>String(last[c.produto_id].data_hora)) last[c.produto_id]=c;
+    if(String(c.data_hora)>out.ultima) out.ultima=String(c.data_hora);
+  });
+  prodTab('produtos').forEach(function(p){
+    if(p.ativo==='Não') return;
+    var us=String(p.unidades||'').split(',').map(function(x){ return x.trim(); });
+    if(us.indexOf(un)<0) return;
+    out.total++;
+    var c=last[p.id];
+    if(!c||opsDiasEntre(prodDiaDe(c.data_hora),hj)>=2) out.semCont++;
+    if(!c) return;
+    var q=prodNum(c.qtd), min=prodNum(p['min_'+un]), mg=prodNum(p.margem); if(isNaN(mg)) mg=20;
+    if(isNaN(q)) return;
+    if(isNaN(min)){ out.semMin++; return; }
+    if(q<min) out.repor.push({ produto:p.nome, saldo:q, minimo:min, medida:p.medida||'' });
+    else if(q<=min*(1+mg/100)) out.atencao++;
+    else out.ok++;
+  });
+  return out;
+}
+function prodObsCriticas(un,dias){
+  var de=opsAdd(hoje(),-(dias-1));
+  return prodTab('observacoes').filter(function(o){ return prodAtivo(o)&&o.unidade===un&&prodDiaDe(o.data_hora)>=de&&(o.impacto==='Alto'||o.impacto==='Crítico'); })
+    .sort(function(a,b){ return String(b.data_hora).localeCompare(String(a.data_hora)); });
+}
+function prodPedidosAbertos(un){ return prodTab('solicitacoes').filter(function(s){ return s.unidade===un&&(s.status==='Aberta'||s.status==='Em produção'); }).length; }
+function prodKgTxt(v){ return (v==null||!isFinite(v))?'—':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2})+' kg'; }
 
 try{ if(/#(ver|reu|g)=/.test(location.hash)) localStorage.setItem('chk_link_pendente', location.hash); }catch(e){}
 (function init(){
