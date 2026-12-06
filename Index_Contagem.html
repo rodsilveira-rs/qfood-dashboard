@@ -476,13 +476,15 @@ function apiPost(action,payload,cb){
 }
 
 /* ---------- base de produtos (cache local) ---------- */
-function carregarBase(done){
+/* forcar=true baixa de novo mesmo com cache válido; ver = versão da base
+   que o servidor informou (muda quando a base é atualizada pelo ⬆ Produtos) */
+function carregarBase(done,forcar,ver){
   var c=null;
   try{ c=JSON.parse(localStorage.getItem(BASE_CACHE_KEY)||"null"); }catch(e){}
-  if(c&&c.base&&(Date.now()-c.ts)<BASE_TTL_MS){ aplicarBase(c.base); return done(); }
+  if(!forcar && c&&c.base&&(Date.now()-c.ts)<BASE_TTL_MS){ aplicarBase(c.base); return done(); }
   api("base",{},function(err,j){
-    if(err||!j||!j.ok){ aplicarBase([]); return done(); }
-    try{ localStorage.setItem(BASE_CACHE_KEY,JSON.stringify({ts:Date.now(),base:j.base})); }catch(e){}
+    if(err||!j||!j.ok){ aplicarBase(c&&c.base?c.base:[]); return done(); }
+    try{ localStorage.setItem(BASE_CACHE_KEY,JSON.stringify({ts:Date.now(),base:j.base,ver:ver||(c&&c.ver)||""})); }catch(e){}
     aplicarBase(j.base); done();
   });
 }
@@ -519,6 +521,12 @@ function carregarSessao(){
     if(err) return erro("Falha de conexão. Verifique a internet e tente de novo.");
     if(!j.ok) return erro(j.error||"Erro ao carregar a sessão.");
     SESSAO=j.sessao; PERFIL=SESSAO.perfil||{};
+    /* Base de produtos atualizada desde o último download: baixa de novo,
+       senão o produto novo dá "Código não encontrado" na câmera. */
+    if(SESSAO.baseVer){
+      var _cv=""; try{ _cv=(JSON.parse(localStorage.getItem(BASE_CACHE_KEY)||"null")||{}).ver||""; }catch(e){}
+      if(_cv!==SESSAO.baseVer) carregarBase(function(){}, true, SESSAO.baseVer);
+    }
     if(SESSAO.nomeUnidade) document.querySelector(".ttl").textContent="Contagem · "+SESSAO.nomeUnidade;
     montarTabs();
     if(!MODO) MODO=(PERFIL.preparador||PERFIL.admin)?"prep":"cont";

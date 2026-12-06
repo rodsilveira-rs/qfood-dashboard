@@ -208,6 +208,22 @@ body.largo .top-in,body.largo .wrap{max-width:1180px;}
 .ac-hist{background:var(--bg);border-radius:11px;padding:10px 12px;font-size:0.74rem;color:var(--mu);line-height:1.7;margin-bottom:12px;}
 .resolvido{opacity:.6;}
 
+/* ---------- barras da evolução semanal ---------- */
+.mb{display:flex;align-items:center;gap:10px;margin-bottom:8px;}
+.mb-l{width:46px;font-size:0.72rem;color:var(--mu);}
+.mb-t{flex:1;height:18px;background:var(--s2);border-radius:5px;overflow:hidden;}
+.mb-t > i{display:block;height:100%;}
+.mb-v{width:96px;text-align:right;font-size:0.72rem;font-variant-numeric:tabular-nums;}
+
+/* ---------- atualizar base ---------- */
+.up{border:2px dashed var(--b2);border-radius:14px;padding:22px 14px;text-align:center;cursor:pointer;margin:6px 0 14px;display:block;}
+.up:hover{border-color:var(--qf);}
+.up b{display:block;font-family:var(--fh);font-size:0.95rem;margin-top:6px;}
+.up small{color:var(--mu2);font-size:0.72rem;}
+.ck{font-size:0.78rem;line-height:1.9;}
+.passos{font-size:0.78rem;color:var(--mu);line-height:1.7;margin-bottom:6px;}
+.passos b{color:var(--tx);}
+
 /* ---------- aba Relatório ---------- */
 .flt{background:var(--sf);border:1px solid var(--br);border-radius:14px;padding:14px 16px;margin-bottom:14px;}
 .flt-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;}
@@ -268,7 +284,8 @@ body.largo .top-in,body.largo .wrap{max-width:1180px;}
   <div class="top-in">
     <div class="top-r1">
       <button class="back" onclick="location.href='Index_Menu.html'">←</button>
-      <div class="ttl">Validade · Vila Velha<small>Mercearia Liberdade</small></div>
+      <div class="ttl" id="ttl">Validade<small>Mercearia Liberdade</small></div>
+      <button class="back hide" id="bt-base" onclick="abrirBase()" title="Atualizar a base de produtos">⬆ Produtos</button>
       <button class="back" onclick="location.reload()" title="Recarregar a tela">⟳</button>
       <div class="who" id="who">—</div>
     </div>
@@ -295,6 +312,11 @@ body.largo .top-in,body.largo .wrap{max-width:1180px;}
     <div class="sub" id="it-cd">—</div>
     <div id="it-body"></div>
   </div>
+</div>
+
+<!-- modal: atualizar a base de produtos (só Vitória) -->
+<div class="ov" id="ov-base">
+  <div class="sheet" id="base-body"></div>
 </div>
 
 <!-- modal: o que foi feito com o lote -->
@@ -335,10 +357,17 @@ body.largo .top-in,body.largo .wrap{max-width:1180px;}
 
 var API="https://script.google.com/macros/s/AKfycbzrrsO9rj3Tu1BtB449g0rAli6zpgxcdLZ9ydFaq6rfvMH_jTh194CtbPzArRM52qLkKA/exec";
 
-var BASE_CACHE_KEY="qfood_cvv_base_v1";
+/* Loja pela URL: Index_ContagemVV.html (Vila Velha) · ?u=vix (Vitória).
+   Cada loja tem base, fila e cache próprios no aparelho. */
+var UNI=(new URLSearchParams(location.search).get("u")||"vv").toLowerCase();
+if(UNI!=="vix") UNI="vv";
+var LOJA = UNI==="vix" ? "Vitória" : "Vila Velha";
+var LOJA_ARQ = UNI==="vix" ? "Vitoria" : "VilaVelha";
+var SUF = UNI==="vv" ? "" : "_"+UNI;          // VV mantém as chaves antigas: nada se perde no aparelho
+var BASE_CACHE_KEY="qfood_cvv_base_v1"+SUF;
 var BASE_TTL_MS=3*24*60*60*1000;
-var FILA_KEY="qfood_cvv_fila_v1";
-var CAT_KEY="qfood_cvv_cat_v1";
+var FILA_KEY="qfood_cvv_fila_v1"+SUF;
+var CAT_KEY="qfood_cvv_cat_v1"+SUF;
 
 var USER=null, PAINEL=null, ITENS={}, MODO="conf";
 var BASE=[], IDX_COD={}, IDX_GTIN={}, NOMES_N=[];
@@ -396,7 +425,11 @@ document.addEventListener("visibilitychange",function(){
   /* A permissão vem da coluna Contagem_VV da UUSR. Quem logou antes da
      coluna existir tem a lista antiga na sessão: precisa sair e entrar. */
   var abas=String(s.abas||"").split(",");
-  if(abas.indexOf("contagemvv")<0 && s.role!=="admin"){
+  document.getElementById("ttl").innerHTML="Validade · "+LOJA+"<small>Mercearia Liberdade</small>";
+  document.title="Q Food — Validade "+LOJA;
+  /* VV usa a coluna Contagem_VV da UUSR; Vitória usa a mesma da Contagem VIX */
+  var perm = UNI==="vix" ? "contagemvix" : "contagemvv";
+  if(abas.indexOf(perm)<0 && s.role!=="admin"){
     document.getElementById("app").innerHTML=
       '<div class="alert err"><b>Sem acesso a esta tela.</b><br>'+
       'Se o acesso acabou de ser liberado, volte ao Menu, saia e entre de novo.</div>'+
@@ -469,17 +502,17 @@ function txtDias(d){
 
 /* ---------- rede ---------- */
 function api(action,params,cb){
-  var q=API+"?modulo=contagemvv&action="+encodeURIComponent(action)+"&autorEmail="+encodeURIComponent(USER.email);
+  var q=API+"?modulo=contagemvv&unidade="+UNI+"&action="+encodeURIComponent(action)+"&autorEmail="+encodeURIComponent(USER.email);
   Object.keys(params||{}).forEach(function(k){ q+="&"+k+"="+encodeURIComponent(params[k]); });
   fetch(q).then(function(r){ return r.json(); })
     .then(function(j){ setTimeout(function(){ cb(null,j); },0); })   // erro de tela não vira "falha de rede"
     .catch(function(e){ cb(e); });
 }
 function apiPost(action,payload,cb){
-  payload=payload||{}; payload.autorEmail=USER.email;
+  payload=payload||{}; payload.autorEmail=USER.email; payload.unidade=UNI;
   var body=new URLSearchParams();
   body.append("action",action); body.append("payload",JSON.stringify(payload));
-  fetch(API+"?modulo=contagemvv",{method:"POST",body:body})
+  fetch(API+"?modulo=contagemvv&unidade="+UNI,{method:"POST",body:body})
     .then(function(r){ return r.json(); })
     .then(function(j){ setTimeout(function(){ cb(null,j); },0); })
     .catch(function(e){ cb(e); });
@@ -496,9 +529,12 @@ function carregarBase(forcar,done){
       if(j&&j.error) alertaTopo("Catálogo: "+j.error);
       return done&&done();
     }
-    try{ localStorage.setItem(BASE_CACHE_KEY,JSON.stringify({ts:Date.now(),base:j.base})); }catch(e){}
+    try{ localStorage.setItem(BASE_CACHE_KEY,JSON.stringify({ts:Date.now(),base:j.base,ver:j.baseVer||""})); }catch(e){}
     aplicarBase(j.base); done&&done();
   });
+}
+function verDoCache(){
+  try{ var c=JSON.parse(localStorage.getItem(BASE_CACHE_KEY)||"null"); return c?(c.ver||""):""; }catch(e){ return ""; }
 }
 function aplicarBase(arr){
   BASE=arr||[]; IDX_COD={}; IDX_GTIN={}; NOMES_N=[];
@@ -527,7 +563,12 @@ function carregarPainel(){
     (PAINEL.itens||[]).forEach(function(i){ ITENS[i.codigo]=i; });
     if(!CAT_SEL) CAT_SEL=PAINEL.categoriaDoDia||"";
     aplicarFilaLocal();
+    document.getElementById("bt-base").classList.toggle("hide",!(PAINEL.base&&PAINEL.base.pode));
+    montarAC(PAINEL.acoesTipos);
     render(); escoarFila();
+    /* A base mudou desde que este aparelho baixou o catálogo: baixa de novo,
+       senão os produtos novos não aparecem na busca nem na câmera. */
+    if(PAINEL.baseVer && PAINEL.baseVer!==verDoCache()) carregarBase(true,function(){ render(); });
   });
 }
 function falha(m){
@@ -1074,6 +1115,7 @@ function renderVenc(){
     '</div>';
 
   h+=rotinaSemana();
+  h+=kpisAcoes();
 
   // Filtros de faixa + busca
   h+='<div class="chips no-print">'+FAIXAS.map(function(f){
@@ -1133,6 +1175,58 @@ function vBuscar(v){
   V_BUSCA=v;
   var porCat=todosLotes().filter(function(l){ return V_CAT==="todas"||l.categoria===V_CAT; });
   document.getElementById("vlista").innerHTML=htmlLista(porCat);
+}
+
+/* ── KPIs das ações: o que foi feito com o que venceu ou ia vencer ──
+   Aproveitamento = unidades que saíram por Food to Save, iFood ou
+   transferência ÷ todas as unidades que saíram (inclui descarte e outro).
+   Promoção não entra na conta: o produto continua na loja. */
+function kpisAcoes(){
+  var lista=(PAINEL.acoesRecentes||[]).filter(function(a){ return V_CAT==="todas"||a.categoria===V_CAT; });
+  var lim30=isoDe(new Date(Date.now()-29*86400000));
+  var ult=lista.filter(function(a){ return a.data>=lim30; });
+  var tot={}; ult.forEach(function(a){ tot[a.acao]=(tot[a.acao]||0)+(Number(a.qtd)||0); });
+  var saiu=0, aprov=0;
+  ult.forEach(function(a){ if(!AC_SAI[a.acao]) return; saiu+=a.qtd; if(AC_APROV[a.acao]) aprov+=a.qtd; });
+
+  var h='<div class="sec-h">O que foi feito — últimos 30 dias</div>';
+  if(!lista.length){
+    return h+'<div class="panel"><div class="gz-hint" style="font-size:0.76rem">Nenhuma ação registrada ainda. '+
+      'Use o botão "O que foi feito?" nos produtos vencendo.</div></div>';
+  }
+  h+='<div class="gauges">'+
+     gauge(saiu?aprov/saiu*100:null,"Aproveitamento",
+       saiu?n2(aprov)+" un aproveitadas · "+n2(saiu-aprov)+" un descartadas ou outro":"Nenhuma saída nos últimos 30 dias")+
+     '</div>';
+  h+='<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">'+AC_LISTA.map(function(k){
+    return '<div class="kp" style="border-top-color:'+AC[k][2]+';cursor:default"><small>'+AC[k][0]+' '+esc(AC[k][1])+'</small>'+
+      '<b style="color:'+(tot[k]?AC[k][2]:"var(--mu2)")+'">'+n2(tot[k]||0)+'</b><span>unidades</span></div>';
+  }).join("")+'</div>';
+
+  // evolução: últimas 8 semanas (segunda a domingo)
+  var hoje=new Date(); hoje.setHours(12,0,0,0);
+  var seg=new Date(hoje); seg.setDate(hoje.getDate()-((hoje.getDay()+6)%7));
+  var sem=[];
+  for(var i=7;i>=0;i--){
+    var ini=new Date(seg); ini.setDate(seg.getDate()-7*i);
+    var fim=new Date(ini); fim.setDate(ini.getDate()+6);
+    sem.push({ini:isoDe(ini),fim:isoDe(fim),aprov:0,perda:0});
+  }
+  lista.forEach(function(a){
+    if(!AC_SAI[a.acao]) return;
+    sem.forEach(function(w){ if(a.data>=w.ini&&a.data<=w.fim){ if(AC_APROV[a.acao]) w.aprov+=a.qtd; else w.perda+=a.qtd; } });
+  });
+  var mx=Math.max.apply(null,sem.map(function(w){return w.aprov+w.perda;}).concat([1]));
+  h+='<div class="sec-h">Evolução semanal — aproveitado × perda</div><div class="panel">';
+  sem.forEach(function(w){
+    var t=w.aprov+w.perda, pct=t?Math.round(w.aprov/t*100):null;
+    h+='<div class="mb"><div class="mb-l">'+brCurto(w.ini)+'</div>'+
+       '<div class="mb-t" style="display:flex"><i style="width:'+(w.aprov/mx*100).toFixed(1)+'%;background:#36cfa0"></i>'+
+       '<i style="width:'+(w.perda/mx*100).toFixed(1)+'%;background:#ff6b6b"></i></div>'+
+       '<div class="mb-v">'+(t?n2(t)+' un · '+pct+'%':'<span class="m">—</span>')+'</div></div>';
+  });
+  return h+'<div class="gz-hint" style="margin-top:8px">Verde: aproveitado (Food to Save, iFood, transferência). '+
+    'Vermelho: descartado ou outro. O percentual é o aproveitamento da semana.</div></div>';
 }
 
 /* Rotina da semana: cada dia tem a sua categoria; mostra se foi feito */
@@ -1462,7 +1556,7 @@ function renderRel(){
   if(R_MODO==="acoes"){
     h+='<div class="flt-r"><div class="flt-l">Ações</div>'+
        '<button class="chip'+(!R_ACAO_SEL.length?" on":"")+'" onclick="rAcaoSel(\'\')">Todas</button>'+
-       Object.keys(AC).map(function(k){
+       AC_LISTA.map(function(k){
          return '<button class="chip'+(R_ACAO_SEL.indexOf(k)>=0?" on":"")+'" onclick="rAcaoSel(\''+k+'\')">'+AC[k][0]+' '+AC[k][1]+'</button>';
        }).join("")+'</div>';
   }
@@ -1530,7 +1624,7 @@ function gerarPdfRel(){
             (R_DE&&R_ATE?"de "+br(R_DE)+" a "+br(R_ATE):(R_DE?"a partir de "+br(R_DE):(R_ATE?"até "+br(R_ATE):"— todo o período")));
   var ordNome={validade:"validade",nome:"produto",categoria:"categoria",qtd:"quantidade",data:"data da conferência"}[R_ORD];
   var un=rows.reduce(function(s,x){return s+(x.qtd||0);},0);
-  var h='<div class="prt-h"><h1>'+tit+' — Mercearia Liberdade Vila Velha</h1>'+
+  var h='<div class="prt-h"><h1>'+tit+' — Mercearia Liberdade '+LOJA+'</h1>'+
     '<p>'+per+' · '+(R_CATS_SEL.length?R_CATS_SEL.map(esc).join(", "):"todas as categorias")+
     ' · ordem: '+ordNome+' · '+rows.length+' linha(s), '+n2(un)+' un</p>'+
     '<p>Emitido por '+esc(USER.nome||USER.email)+' em '+br(hojeIso())+'</p></div>'+
@@ -1544,21 +1638,209 @@ function gerarPdfRel(){
   document.getElementById("prt").innerHTML=h;
 
   var orig=document.title, p=hojeIso().split("-");
-  document.title="Relatorio_"+{val:"Validades",conf:"Conferencias",par:"Parados",acoes:"Acoes"}[R_MODO]+"_VilaVelha_"+p[2]+p[1]+p[0];
+  document.title="Relatorio_"+{val:"Validades",conf:"Conferencias",par:"Parados",acoes:"Acoes"}[R_MODO]+"_"+LOJA_ARQ+"_"+p[2]+p[1]+p[0];
   document.getElementById("app").classList.add("no-print");
   window.print();
   setTimeout(function(){ document.title=orig; document.getElementById("app").classList.remove("no-print"); },1200);
 }
 
+/* ══════════ ATUALIZAR A BASE DE PRODUTOS (Vitória) ══════════
+   A Renata exporta o relatório de produtos do sistema da loja em Excel
+   e escolhe o arquivo aqui. A tela lê o arquivo no próprio aparelho,
+   mostra o que vai mudar e só então manda para o servidor — que confere
+   tudo de novo, guarda um backup e atualiza a aba. Ninguém abre o Sheets. */
+var XLSX_URL="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+var UP=null;
+
+function chaveCol(s){ return norm(s).replace(/[^a-z0-9]/g,""); }
+
+function carregarXlsx(cb){
+  if(window.XLSX) return cb(true);
+  var sc=document.createElement("script"); sc.src=XLSX_URL;
+  sc.onload=function(){ cb(!!window.XLSX); }; sc.onerror=function(){ cb(false); };
+  document.head.appendChild(sc);
+}
+
+function abrirBase(){
+  UP=null; renderBase();
+  document.getElementById("ov-base").classList.add("open");
+  carregarXlsx(function(){});          // já vai baixando o leitor de Excel
+}
+function fecharBase(){ document.getElementById("ov-base").classList.remove("open"); }
+
+function renderBase(){
+  var b=(PAINEL&&PAINEL.base)||{}, h='<h3>Atualizar produtos — '+esc(LOJA)+'</h3>'+
+    '<div class="sub">Base atual: '+n2(b.produtos||0)+' produtos</div>';
+  if(b.ultima){
+    h+='<div class="ult">Última atualização: <b>'+br(b.ultima.data)+' '+String(b.ultima.hora||"").slice(0,5)+'</b> por '+
+       esc(quem(b.ultima.por))+(b.ultima.arquivo?' · '+esc(b.ultima.arquivo):'')+' · '+b.ultima.novos+' produto(s) novo(s)</div>';
+  }
+  if(!UP){
+    h+='<div class="passos"><b>1.</b> No sistema da loja, exporte o relatório de produtos em <b>Excel</b>, '+
+       'no mesmo formato de sempre (com as colunas de código, nome, código de barras, custo, grupo, situação e rank).<br>'+
+       '<b>2.</b> Escolha o arquivo abaixo. Nada é gravado antes de você conferir e confirmar.</div>'+
+       '<label class="up"><input type="file" id="up-arq" accept=".xlsx,.xls,.csv" class="hide" onchange="lerArquivo(this)">'+
+       '📄<b>Escolher o arquivo Excel</b><small>.xlsx · .xls · .csv</small></label>'+
+       '<button class="btn sec wide" onclick="fecharBase()">Fechar</button>';
+  } else if(UP.lendo){
+    h+='<div class="empty"><span class="spin"></span> Lendo '+esc(UP.arquivo)+'…</div>';
+  } else if(UP.erro){
+    h+='<div class="alert err">'+esc(UP.erro)+'</div>'+
+       '<button class="btn sec wide" onclick="UP=null;renderBase()">Escolher outro arquivo</button>';
+  } else if(UP.resultado){
+    var r=UP.resultado;
+    h+='<div class="feito"><div class="feito-t">✓ Base atualizada</div><div class="feito-l">'+
+       '<b>'+n2(r.produtos)+'</b> produtos · <b>'+r.novos+'</b> novo(s) · '+r.sairam+' saíram da base</div></div>';
+    if(r.exemplosNovos&&r.exemplosNovos.length)
+      h+='<div class="ac-hist"><b style="color:var(--tx)">Produtos novos:</b><br>'+r.exemplosNovos.map(esc).join('<br>')+
+         (r.novos>r.exemplosNovos.length?'<br>… e mais '+(r.novos-r.exemplosNovos.length):'')+'</div>';
+    h+='<div class="passos">Os produtos novos já aparecem na busca e na câmera. A base anterior ficou guardada em '+
+       '<b>'+esc(r.backup)+'</b>, caso precise voltar.</div>'+
+       '<button class="btn wide" onclick="fecharBase()">Fechar</button>';
+  } else {
+    var pv=UP.previa;
+    h+='<div class="ult">Arquivo: <b>'+esc(UP.arquivo)+'</b><br>'+
+       '<b>'+n2(pv.produtos)+'</b> produtos no arquivo · hoje a base tem <b>'+n2(b.produtos||0)+'</b></div>';
+    h+='<div class="lbl">Colunas obrigatórias</div><div class="ck">'+pv.obrig.map(function(o){
+      return (o.ok?'<span class="g">✓</span> ':'<span class="r">✗</span> ')+esc(o.nome)+(o.ok?'':' <span class="r">— não encontrada no arquivo</span>');
+    }).join('<br>')+'</div>';
+    if(pv.faltando.length) h+='<div class="alert warn" style="margin-top:10px">Colunas da base que não vieram no arquivo '+
+      '(ficam vazias, a não ser que tenham fórmula): '+pv.faltando.map(esc).join(', ')+'</div>';
+    h+='<div class="ac-hist" style="margin-top:10px"><b style="color:var(--tx)">'+pv.novos.length+' produto(s) novo(s)</b>'+
+       (pv.novos.length?'<br>'+pv.novos.slice(0,12).map(esc).join('<br>')+(pv.novos.length>12?'<br>… e mais '+(pv.novos.length-12):''):'')+
+       '<br><span class="m">'+pv.sairam+' produto(s) da base atual não estão no arquivo e vão sair.</span></div>';
+    if(pv.bloqueia){
+      h+='<div class="alert err">Faltam colunas obrigatórias. Exporte o relatório completo, no mesmo formato da base, e tente de novo.</div>'+
+         '<button class="btn sec wide" onclick="UP=null;renderBase()">Escolher outro arquivo</button>';
+    } else {
+      h+='<button class="btn ok wide" id="up-go" onclick="enviarBase(false)">Atualizar a base com este arquivo</button>'+
+         '<button class="btn sec wide" style="margin-top:8px" onclick="UP=null;renderBase()">Cancelar</button>'+
+         '<div class="lote-msg r" id="up-msg"></div>';
+    }
+  }
+  document.getElementById("base-body").innerHTML=h;
+}
+
+function lerArquivo(inp){
+  var f=inp.files&&inp.files[0]; if(!f) return;
+  UP={arquivo:f.name, lendo:true}; renderBase();
+  carregarXlsx(function(ok){
+    if(!ok){ UP={arquivo:f.name, erro:"Não consegui carregar o leitor de Excel. Confira a internet e tente de novo."}; return renderBase(); }
+    var rd=new FileReader();
+    rd.onload=function(e){
+      try{ prepararArquivo(f.name, new Uint8Array(e.target.result)); }
+      catch(err){ UP={arquivo:f.name, erro:"Não consegui ler o arquivo: "+(err&&err.message||err)}; }
+      renderBase();
+    };
+    rd.readAsArrayBuffer(f);
+  });
+}
+
+/* Acha a linha de cabeçalho (o relatório pode ter título em cima), separa
+   só as colunas que existem na base e compara com o catálogo atual. */
+function prepararArquivo(nome, bytes){
+  var wb=XLSX.read(bytes,{type:"array",cellDates:true});
+  var ws=wb.Sheets[wb.SheetNames[0]];
+  var rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:""});
+  var b=PAINEL.base||{}, obrig=b.obrigatorias||[], cabBase=b.cabecalho||[];
+  var kCod=chaveCol(obrig[0]||"Cód. Ref."), kNome=chaveCol(obrig[1]||"Nome");
+
+  var hi=-1;
+  for(var i=0;i<Math.min(rows.length,25);i++){
+    var ks=rows[i].map(chaveCol);
+    if(ks.indexOf(kCod)>=0 && ks.indexOf(kNome)>=0){ hi=i; break; }
+  }
+  if(hi<0) throw new Error('não achei a linha de cabeçalho com "'+(obrig[0]||"Cód. Ref.")+'" e "'+(obrig[1]||"Nome")+'". Confira se é o relatório de produtos.');
+
+  var cab=rows[hi].map(function(x){ return String(x==null?"":x).trim(); });
+  var kBase={}; cabBase.forEach(function(c){ kBase[chaveCol(c)]=1; });
+  obrig.forEach(function(c){ kBase[chaveCol(c)]=1; });
+  var usar=[], vistos={};
+  cab.forEach(function(c,i){ var k=chaveCol(c); if(k && kBase[k] && !vistos[k]){ vistos[k]=1; usar.push(i); } });
+
+  var iCod=cab.map(chaveCol).indexOf(kCod), iNome=cab.map(chaveCol).indexOf(kNome);
+  var dados=[];
+  for(var r=hi+1;r<rows.length;r++){
+    var row=rows[r]; if(!row) continue;
+    if(String(row[iCod]==null?"":row[iCod]).trim()==="") continue;
+    dados.push(usar.map(function(j){
+      var v=row[j];
+      if(v instanceof Date) return isoDe(v);
+      return v==null?"":v;
+    }));
+  }
+  if(!dados.length) throw new Error("o arquivo não tem produtos com código.");
+
+  // comparação com o catálogo do aparelho
+  function pc(v){ var x=String(v==null?"":v).trim().toUpperCase().replace(/[^0-9A-Z\-]/g,""); return /^\d+$/.test(x)?x.replace(/^0+(?=.)/,""):x; }
+  var noArq={}, novos=[];
+  dados.forEach(function(d){
+    var c=pc(d[usar.indexOf(iCod)]); if(!c||noArq[c]) return; noArq[c]=1;
+    if(!IDX_COD[c]) novos.push(c+" "+String(d[usar.indexOf(iNome)]||"").trim());
+  });
+  var sairam=BASE.filter(function(x){ return !noArq[x[0]]; }).length;
+  var temK={}; usar.forEach(function(j){ temK[chaveCol(cab[j])]=1; });
+  var ob=obrig.map(function(c){ return {nome:c, ok:!!temK[chaveCol(c)]}; });
+
+  UP={arquivo:nome, cabecalho:usar.map(function(j){return cab[j];}), linhas:dados,
+      previa:{produtos:Object.keys(noArq).length, novos:novos, sairam:sairam, obrig:ob,
+              bloqueia:ob.some(function(o){return !o.ok;}),
+              faltando:cabBase.filter(function(c){ return !temK[chaveCol(c)]; })}};
+}
+
+function enviarBase(forcar){
+  var bt=document.getElementById("up-go"), msg=document.getElementById("up-msg");
+  if(bt){ bt.disabled=true; bt.textContent="Atualizando a base… (pode levar até 1 minuto)"; }
+  apiPost("atualizarBase",{cabecalho:UP.cabecalho, linhas:UP.linhas, arquivo:UP.arquivo, forcar:!!forcar},function(err,j){
+    if(err||!j.ok){
+      if(bt){ bt.disabled=false; bt.textContent="Atualizar a base com este arquivo"; }
+      if(msg) msg.textContent="Não atualizou: "+((j&&j.error)||"sem conexão. Tente de novo.");
+      return;
+    }
+    var r=j.resultado;
+    if(r.precisaConfirmar){
+      if(confirm(r.aviso+"\n\nAtualizar mesmo assim? Os produtos que não estão no arquivo saem da base (fica um backup).")) return enviarBase(true);
+      if(bt){ bt.disabled=false; bt.textContent="Atualizar a base com este arquivo"; }
+      return;
+    }
+    UP.resultado=r;
+    if(PAINEL.base){ PAINEL.base.produtos=r.produtos; PAINEL.base.ultima={data:hojeIso(),hora:"",por:USER.email,arquivo:UP.arquivo,novos:r.novos}; }
+    PAINEL.baseVer=r.baseVer;
+    renderBase();
+    carregarBase(true,function(){ render(); });
+  });
+}
+
 /* ══════════ AÇÃO NO LOTE — o que foi feito com o produto ══════════ */
+/* Ícone e cor de cada direção. A lista e os nomes que valem para a loja
+   vêm do servidor (PAINEL.acoesTipos): na VV a transferência é para a VIX,
+   na Vitória é para a Vila Velha. */
 var AC={
   FOOD_TO_SAVE:["🥡","Food to Save","#22c55e"],
+  IFOOD:["🛵","Vendido no iFood","#f59e0b"],
   PROMOCAO:["🏷","Promoção","#a07cf6"],
   VIX:["🚚","Transferido VIX","#4d8ef5"],
+  VV:["🚚","Transferido Vila Velha","#4d8ef5"],
+  QFOOD:["🏭","Transferido Q Food","#22d3ee"],
   DESCARTE:["🗑","Descartado","#ff6b6b"],
   OUTRO:["✏️","Outro","#8fa0c0"]
 };
-var AC_SAI={FOOD_TO_SAVE:1,VIX:1,DESCARTE:1,OUTRO:1};   // promoção não tira da loja
+var AC_LISTA=["FOOD_TO_SAVE","IFOOD","PROMOCAO","VIX","QFOOD","DESCARTE","OUTRO"];
+var AC_SAI={FOOD_TO_SAVE:1,IFOOD:1,VIX:1,VV:1,QFOOD:1,DESCARTE:1,OUTRO:1};   // promoção não tira da loja
+var AC_OBS={DESCARTE:1,OUTRO:1};                                            // justificativa obrigatória
+var AC_APROV={FOOD_TO_SAVE:1,IFOOD:1,PROMOCAO:1,VIX:1,VV:1,QFOOD:1};         // não virou perda
+var MOTIVOS_DESCARTE=["Vencido","Avariado","Estragado / mofado","Embalagem violada"];
+
+function montarAC(tipos){
+  if(!tipos||!tipos.length) return;
+  AC_LISTA=[]; AC_SAI={}; AC_OBS={}; AC_APROV={};
+  tipos.forEach(function(t){
+    var v=AC[t.k]||["•",t.nome,"#8fa0c0"];
+    AC[t.k]=[v[0],t.nome,v[2]];
+    AC_LISTA.push(t.k);
+    if(t.sai) AC_SAI[t.k]=1; if(t.obs) AC_OBS[t.k]=1; if(t.aproveita) AC_APROV[t.k]=1;
+  });
+}
 var ACAO=null;
 
 /* Selos das ações já feitas + botão. botao=false no PDF. */
@@ -1605,21 +1887,27 @@ function renderAcao(){
       var t=AC[x.acao]||["•",x.acao]; return t[0]+' '+t[1]+' · '+n2(x.qtd)+' un · '+brCurto(x.data)+' por '+esc(quem(x.por))+(x.obs?' · '+esc(x.obs):'');
     }).join('<br>')+'</div>';
   }
-  h+='<div class="lbl">O que foi feito?</div><div class="ac-grid">'+Object.keys(AC).map(function(k){
+  h+='<div class="lbl">O que foi feito?</div><div class="ac-grid">'+AC_LISTA.map(function(k){
     return '<button class="ac-op'+(a.acao===k?" on":"")+'" style="--ac:'+AC[k][2]+'" onclick="escolherAcao(\''+k+'\')">'+
       '<span>'+AC[k][0]+'</span>'+AC[k][1]+'</button>';
   }).join("")+'</div>';
   h+='<div class="lbl">Quantidade</div>'+
      '<input class="inp" id="ac-q" type="text" inputmode="decimal" value="'+(a.q!=null?esc(a.q):n2(a.resto))+'" '+
        'oninput="ACAO.q=this.value" style="font-family:var(--fh);font-size:1.3rem;font-weight:700;text-align:center;margin-bottom:12px">'+
-     '<div class="lbl">Observação'+(a.acao==="OUTRO"?' (obrigatória — descreva o que foi feito)':' (opcional)')+'</div>'+
+     '<div class="lbl">'+(AC_OBS[a.acao]?'Justificativa (obrigatória)':'Observação (opcional)')+'</div>'+
+     (a.acao==="DESCARTE"?'<div class="chips" style="margin-bottom:8px">'+MOTIVOS_DESCARTE.map(function(m,i){
+        return '<button class="chip'+(a.obs===m?" on":"")+'" onclick="motivoDescarte('+i+')">'+m+'</button>'; }).join("")+'</div>':'')+
      '<input class="inp" id="ac-obs" value="'+esc(a.obs||"")+'" oninput="ACAO.obs=this.value" '+
-       'placeholder="'+(a.acao==="OUTRO"?"Ex.: devolvido ao fornecedor":"Ex.: retirado da gôndola às 10h")+'" style="margin-bottom:14px">'+
+       'placeholder="'+(a.acao==="OUTRO"?"Ex.: devolvido ao fornecedor":(a.acao==="DESCARTE"?"Toque num motivo ou escreva":"Ex.: retirado da gôndola às 10h"))+'" style="margin-bottom:14px">'+
      '<button class="btn ok wide" id="ac-grava" onclick="gravarAcao()"'+(a.acao?"":" disabled")+'>'+
        (a.acao?'Registrar '+AC[a.acao][1]:'Escolha o que foi feito')+'</button>'+
      '<button class="btn sec wide" style="margin-top:8px" onclick="fecharAcao()">Cancelar</button>'+
      '<div class="lote-msg r" id="ac-msg"></div>';
   document.getElementById("acao-body").innerHTML=h;
+}
+function motivoDescarte(i){
+  var q=document.getElementById("ac-q"); if(q) ACAO.q=q.value;
+  ACAO.obs=MOTIVOS_DESCARTE[i]; renderAcao();
 }
 function escolherAcao(k){
   var q=document.getElementById("ac-q"), o=document.getElementById("ac-obs");
@@ -1634,7 +1922,7 @@ function gravarAcao(){
   if(!a.acao){ msg.textContent="Escolha o que foi feito."; return; }
   if(q==null||q<=0){ msg.textContent="Informe a quantidade."; return; }
   if(q>a.resto){ msg.textContent="A quantidade passa do que ainda está na loja ("+n2(a.resto)+" un)."; return; }
-  if(a.acao==="OUTRO" && !obs){ msg.textContent="Descreva o que foi feito."; return; }
+  if(AC_OBS[a.acao] && !obs){ msg.textContent=a.acao==="DESCARTE"?"Informe o motivo do descarte.":"Descreva o que foi feito."; return; }
   a.salvando=true;
   var bt=document.getElementById("ac-grava"); bt.disabled=true; bt.textContent="Registrando…";
   apiPost("registrarAcao",{idConf:a.idConf,codigo:a.codigo,validade:a.validade,acao:a.acao,qtd:q,obs:obs,
@@ -1647,6 +1935,7 @@ function gravarAcao(){
     if(AC_SAI[a.acao]){ a.lote.baixado=(a.lote.baixado||0)+q; }
     a.lote.resto=(r&&r.resto!=null)?r.resto:Math.max(0,a.resto-(AC_SAI[a.acao]?q:0));
     R_ACOES={};   // relatório de ações busca de novo
+    (PAINEL.acoesRecentes=PAINEL.acoesRecentes||[]).push({data:hojeIso(),acao:a.acao,qtd:q,categoria:a.item.categoria});
     document.getElementById("acao-body").innerHTML='<div class="feito"><div class="feito-t">✓ Registrado</div><div class="feito-l">'+
       AC[a.acao][0]+' '+AC[a.acao][1]+' · '+n2(q)+' un<br>Ainda na loja: <b>'+n2(a.lote.resto)+' un</b>'+
       (a.lote.resto===0?'<br>Lote resolvido — sai da lista de vencimentos.':'')+'</div></div>'+
@@ -1658,11 +1947,11 @@ function gravarAcao(){
 function htmlTotaisAcoes(rows,pdf){
   var t={}; rows.forEach(function(r){ t[r.acao]=(t[r.acao]||0)+(r.qtd||0); });
   if(pdf){
-    return '<p style="font-size:9.5px;margin:-4px 0 10px">Totais: '+Object.keys(AC).filter(function(k){return t[k];}).map(function(k){
+    return '<p style="font-size:9.5px;margin:-4px 0 10px">Totais: '+AC_LISTA.filter(function(k){return t[k];}).map(function(k){
       return AC[k][1]+' <b>'+n2(t[k])+' un</b>'; }).join(' · ')+'</p>';
   }
   return '<div class="kpis no-print" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">'+
-    Object.keys(AC).map(function(k){
+    AC_LISTA.map(function(k){
       return '<div class="kp" style="border-top-color:'+AC[k][2]+';cursor:default"><small>'+AC[k][0]+' '+AC[k][1]+'</small>'+
         '<b style="color:'+(t[k]?AC[k][2]:"var(--mu2)")+'">'+n2(t[k]||0)+'</b><span>unidades</span></div>';
     }).join("")+'</div>';
@@ -1701,7 +1990,7 @@ function gerarPdf(){
   var lista=filtrados(porCat);
   if(!lista.length){ alert("Nada para imprimir nesta seleção."); return; }
   var rotF={}; FAIXAS.forEach(function(f){ rotF[f[0]]=f[1]; });
-  var h='<div class="prt-h"><h1>Validades — Mercearia Liberdade Vila Velha</h1>'+
+  var h='<div class="prt-h"><h1>Validades — Mercearia Liberdade '+LOJA+'</h1>'+
     '<p>'+(V_CAT==="todas"?"Todas as categorias":esc(V_CAT))+' · '+esc(rotF[V_FAIXA])+
     ' · '+lista.length+' lote(s) · emitido por '+esc(USER.nome||USER.email)+' em '+br(hojeIso())+'</p></div>'+
     '<table><thead><tr><th>Produto</th><th>Categoria</th><th class="n">Qtd</th><th>Validade</th>'+
@@ -1716,7 +2005,7 @@ function gerarPdf(){
   document.getElementById("prt").innerHTML=h;
 
   var orig=document.title, p=hojeIso().split("-");
-  document.title="Validades_VilaVelha_"+(V_CAT==="todas"?"Todas":norm(V_CAT).replace(/[^a-z]/g,""))+"_"+p[2]+p[1]+p[0];
+  document.title="Validades_"+LOJA_ARQ+"_"+(V_CAT==="todas"?"Todas":norm(V_CAT).replace(/[^a-z]/g,""))+"_"+p[2]+p[1]+p[0];
   document.getElementById("app").classList.add("no-print");
   window.print();
   setTimeout(function(){ document.title=orig; document.getElementById("app").classList.remove("no-print"); },1200);
