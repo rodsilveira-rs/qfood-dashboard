@@ -6602,6 +6602,7 @@ function shellRenderNav(){
   function podeP(p){ return perm===null || perm.indexOf(p.id)>=0; }
   var h='';
   h+='<button class="sb-it" data-inicio="1"><span class="i">🏠</span><span class="t">Início</span></button>';
+  h+='<button class="sb-it" type="button" onclick="ajudaVideoAbrir();shellMenu(false)"><span class="i">🎬</span><span class="t">Como usar (vídeo)</span></button>';
   if(chkConsultor()) h+='<div class="sb-lbl" style="color:var(--gold)">👀 Consultor · somente consulta</div>';
   h+='<div class="sb-lbl">Gestão</div>';
   if(adm){
@@ -6625,6 +6626,7 @@ function shellRenderNav(){
   var ini=el('nav').querySelector('[data-inicio]');
   if(ini) ini.addEventListener('click',function(){ irPara(primeiraView(),true); shellMenu(false); });
   shellUsuario();
+  if(typeof ajudaAviso==='function') ajudaAviso();
 }
 /* gaveta do menu no celular */
 function shellMenu(abrir){
@@ -8614,7 +8616,7 @@ function painelOps(){
   var cs=opsCasasVisiveis();
   if(!cs.length){ el('painel').innerHTML='<div class="card"><div class="ct">Sem acesso</div><p style="color:var(--mu)">Seu usuário não está ligado a nenhuma casa.</p></div>'; return; }
   if(!OPS_SEL||(!opsCasa(OPS_SEL)&&OPS_SEL!=='geral')||(OPS_SEL==='geral'&&!opsVeGeral())||(OPS_SEL!=='geral'&&cs.filter(function(c){ return c.emp===OPS_SEL; }).length===0)) OPS_SEL=opsVeGeral()?'geral':cs[0].emp;
-  el('painel').innerHTML='<div class="card ops"><div class="ops-h"><div class="sec" style="margin:0">🏪 Operações das casas</div><span class="ops-cob" id="ops-cob"></span></div>'+
+  el('painel').innerHTML='<div class="card ops"><div class="ops-h"><div class="sec" style="margin:0">🏪 Operações das casas</div><span style="display:flex;gap:10px;align-items:center"><span class="ops-cob" id="ops-cob"></span><button type="button" class="ops-vid" onclick="ajudaVideoAbrir()">▶ Como usar</button></span></div>'+
     '<div class="ops-chips" id="ops-chips"></div><div id="ops-corpo"><div class="ops-vazio">⏳ lendo vendas, Gestão Técnica, compromissos e Ouvidoria...</div></div></div>';
   opsChips();
   var pend=[vndCarregarTudo(false), gtCarregar(), ouvCarregar(), prodCarregar(), extCarregar()];
@@ -8826,6 +8828,74 @@ function prodObsCriticas(un,dias){
 }
 function prodPedidosAbertos(un){ return prodTab('solicitacoes').filter(function(s){ return s.unidade===un&&(s.status==='Aberta'||s.status==='Em produção'); }).length; }
 function prodKgTxt(v){ return (v==null||!isFinite(v))?'—':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2})+' kg'; }
+
+/* ══════════════════════════════════════════════════════════════
+   🎬 VÍDEO "COMO USAR O CHECKPOINT" (dez/2026)
+   Arquivo no próprio repositório: assets/Como_Usar_Checkpoint.mp4
+   Abre no menu (🎬 Como usar), no topo de Operações e num aviso único na primeira vez.
+   ══════════════════════════════════════════════════════════════ */
+var AJUDA_VIDEO_URL = 'assets/Como_Usar_Checkpoint.mp4';
+var AJUDA_VIDEO_VERSAO = '2026-12-06';   /* troque quando subir um vídeo novo: o aviso volta a aparecer uma vez */
+var AJUDA_AVISO_FEITO = false;
+function ajudaChave(){ return 'qfood_video_visto_'+AJUDA_VIDEO_VERSAO+'_'+(((window.CURRENT_USER||{}).email||'').toLowerCase()); }
+function ajudaVisto(){ try{ return localStorage.getItem(ajudaChave())==='1'; }catch(e){ return true; } }
+function ajudaMarcarVisto(){ try{ localStorage.setItem(ajudaChave(),'1'); }catch(e){} }
+function ajudaVideoFechar(){
+  var o=el('ajuda-video'); if(!o) return;
+  var v=o.querySelector('video'); if(v){ try{ v.pause(); }catch(e){} }
+  o.parentNode.removeChild(o);
+  document.removeEventListener('keydown',ajudaTecla,true);
+}
+function ajudaTecla(e){ if(e.key==='Escape') ajudaVideoFechar(); }
+function ajudaVideoAbrir(){
+  ajudaAvisoFechar(); ajudaMarcarVisto();
+  if(el('ajuda-video')) return;
+  var o=document.createElement('div'); o.id='ajuda-video';
+  o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.setAttribute('aria-label','Vídeo: como usar o Checkpoint');
+  o.innerHTML='<div class="av-box">'+
+    '<div class="av-h"><div><b>🎬 Como usar o Checkpoint</b><small>Operações das casas: o que é cada parte, como usar e de onde vem cada informação.</small></div>'+
+    '<button type="button" class="av-x" aria-label="Fechar" onclick="ajudaVideoFechar()">✕</button></div>'+
+    '<video class="av-v" controls playsinline preload="metadata" src="'+AJUDA_VIDEO_URL+'"></video>'+
+    '<div class="av-erro" id="av-erro" style="display:none">Não foi possível carregar o vídeo agora. Confira a internet e tente de novo.</div>'+
+    '<div class="av-pe"><span>Dica: dá para tocar em tela cheia e pausar a qualquer momento.</span><button type="button" class="av-ok" onclick="ajudaVideoFechar()">Fechar</button></div>'+
+  '</div>';
+  o.addEventListener('click',function(e){ if(e.target===o) ajudaVideoFechar(); });
+  document.body.appendChild(o);
+  var v=o.querySelector('video');
+  v.addEventListener('error',function(){ var er=el('av-erro'); if(er) er.style.display='block'; });
+  document.addEventListener('keydown',ajudaTecla,true);
+  try{ var p=v.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){}
+}
+/* aviso único, no canto, na primeira vez de cada pessoa */
+function ajudaAvisoFechar(){ var a=el('ajuda-aviso'); if(a) a.parentNode.removeChild(a); }
+function ajudaAviso(){
+  if(AJUDA_AVISO_FEITO) return; AJUDA_AVISO_FEITO=true;
+  if(chkLeitor()||!window.CURRENT_USER||ajudaVisto()) return;
+  setTimeout(function(){
+    if(el('ajuda-aviso')||el('ajuda-video')) return;
+    var a=document.createElement('div'); a.id='ajuda-aviso'; a.setAttribute('role','status');
+    a.innerHTML='<div class="aa-t">🎬 <b>Novo:</b> vídeo de 3 minutos sobre como usar o Checkpoint</div>'+
+      '<div class="aa-b"><button type="button" class="av-ok" onclick="ajudaVideoAbrir()">▶ Assistir</button>'+
+      '<button type="button" class="aa-n" onclick="ajudaMarcarVisto();ajudaAvisoFechar()">Agora não</button></div>';
+    document.body.appendChild(a);
+  },1500);
+}
+(function(){
+  try{
+    var css='#ajuda-video{position:fixed;inset:0;z-index:9999;background:rgba(6,9,16,.78);display:flex;align-items:center;justify-content:center;padding:16px}'+
+    '.av-box{background:var(--sf);border:1px solid var(--s3);border-radius:16px;width:100%;max-width:960px;max-height:96vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}'+
+    '.av-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 16px}.av-h b{display:block;font-size:1.02rem}.av-h small{display:block;color:var(--mu);font-size:.8rem;margin-top:2px}'+
+    '.av-x{background:transparent;border:1px solid var(--s3);color:var(--tx);border-radius:10px;min-width:40px;min-height:40px;cursor:pointer;font-size:1rem}'+
+    '.av-v{width:100%;max-height:72vh;background:#000;display:block}.av-erro{padding:12px 16px;color:#ff6b62;font-size:.86rem}'+
+    '.av-pe{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;flex-wrap:wrap}.av-pe span{color:var(--mu);font-size:.78rem}'+
+    '.av-ok{min-height:40px;padding:0 16px;border-radius:10px;border:0;background:var(--blue);color:#fff;font-weight:700;font-family:inherit;cursor:pointer}'+
+    '#ajuda-aviso{position:fixed;right:16px;bottom:16px;z-index:9998;max-width:340px;background:var(--sf);border:1px solid var(--blue);border-radius:14px;padding:14px;box-shadow:0 12px 34px rgba(0,0,0,.45)}'+
+    '.aa-t{font-size:.88rem;margin-bottom:10px;line-height:1.35}.aa-b{display:flex;gap:8px}.aa-n{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--s3);background:transparent;color:var(--mu);font-family:inherit;cursor:pointer}'+
+    '.ops-vid{min-height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--blue);background:transparent;color:var(--blue);font-weight:600;font-size:.78rem;font-family:inherit;cursor:pointer}'+
+    '@media (max-width:520px){#ajuda-video{padding:0}.av-box{border-radius:0;max-height:100vh;height:100%}.av-v{max-height:none;flex:1}#ajuda-aviso{left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:none}}';
+    var st=document.createElement('style'); st.id='ajuda-css'; st.textContent=css; document.head.appendChild(st);
+  }catch(e){}
+})();
 
 try{ if(/#(ver|reu|g)=/.test(location.hash)) localStorage.setItem('chk_link_pendente', location.hash); }catch(e){}
 (function init(){
