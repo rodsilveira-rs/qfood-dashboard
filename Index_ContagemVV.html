@@ -255,8 +255,18 @@ body.largo .top-in,body.largo .wrap{max-width:1180px;}
   .prt-h{border-bottom:3px solid #e63329;padding-bottom:8px;margin-bottom:12px;}
   .prt-h h1{font-family:'Syne',sans-serif;font-size:18px;}
   .prt-h p{font-size:9.5px;color:#6b7280;margin-top:3px;}
-  table{width:100%;border-collapse:collapse;font-size:9px;}
+  table{width:100%;border-collapse:collapse;font-size:9.5px;}
   thead{display:table-header-group;}
+  /* Nome do produto com a maior parte da largura e letra maior;
+     colunas de número e data compactas, sem quebrar linha */
+  table.pt{table-layout:fixed;}
+  table.pt th,table.pt td{white-space:normal;}
+  table.pt td{font-size:9px;padding:5px 4px;}
+  table.pt td.n{padding-right:9px;}
+  table.pt td .cd{font-size:7.5px;}
+  table.pt th{font-size:7px;padding:6px 4px;letter-spacing:.2px;}
+  table.pt td.c-prod{font-size:10.5px;font-weight:600;color:#111827 !important;line-height:1.3;}
+  td.c-prod .cd{font-weight:400;}
   tr{break-inside:avoid;page-break-inside:avoid;}
   th{background:#1a2638 !important;color:#fff !important;padding:6px 5px;text-align:left;font-size:8px;
      -webkit-print-color-adjust:exact;print-color-adjust:exact;}
@@ -753,6 +763,7 @@ function abrirItem(cod,metodo,extra){
   renderForm();
   document.getElementById("ov-item").classList.add("open");
   setTimeout(function(){
+    if(!ITEM) return;
     var el=document.getElementById(ITEM.avulso&&!ITEM.nome?"av-nome":"q-0");
     if(el) el.focus();
   },150);
@@ -794,7 +805,7 @@ function renderForm(){
     h+='<div class="lote"><div class="lote-r">'+
       '<input class="lote-q" id="q-'+i+'" type="text" inputmode="decimal" placeholder="0" value="'+esc(l.q)+'" '+
         'oninput="LOTES['+i+'].q=this.value" onkeydown="teclaQ(event,'+i+')">'+
-      '<input class="lote-v" id="v-'+i+'" type="date" min="2020-01-01" max="2045-12-31" value="'+esc(l.v)+'" '+
+      '<input class="lote-v" id="v-'+i+'" type="date" min="2020-01-01" max="2045-12-31" value="'+esc(l.v)+'" onclick="abrirCal(this)" '+
         'oninput="mudouVal('+i+',this.value)" onchange="mudouVal('+i+',this.value)" onkeydown="teclaV(event,'+i+')">'+
       (LOTES.length>1?'<button class="lote-x" onclick="tirarLote('+i+')" title="Remover lote">✕</button>':'<span style="width:42px"></span>')+
       '</div><div class="lote-msg" id="vm-'+i+'">'+msgVal(l.v)+'</div></div>';
@@ -833,6 +844,12 @@ function addLote(){
   setTimeout(function(){ var el=document.getElementById("q-"+(LOTES.length-1)); if(el) el.focus(); },50);
 }
 function tirarLote(i){ guardarCampos(); LOTES.splice(i,1); renderForm(); }
+/* No computador o Chrome só abre o calendário pelo iconezinho do canto;
+   clicando no resto do campo a pessoa acabava digitando a data. Aqui o
+   clique em qualquer parte abre o calendário. No celular já é assim. */
+function abrirCal(el){
+  try{ if(el.showPicker && window.matchMedia("(pointer:fine)").matches) el.showPicker(); }catch(e){}
+}
 function teclaQ(e,i){
   if(e.key!=="Enter") return; e.preventDefault();
   var el=document.getElementById("v-"+i);
@@ -1507,10 +1524,22 @@ function rCelulas(l,botao){
     l.validade?br(l.validade):'—', esc(quem(l.por))];
 }
 var R_NUM={val:[2,3],conf:[3],par:[2,3],acoes:[5]};
+var R_PROD={val:0,conf:1,par:0,acoes:1};          // coluna do nome do produto: a mais larga
+var R_QUEBRA={val:[6],conf:[],par:[],acoes:[7]};  // colunas de texto livre que podem quebrar linha
+function rClasse(i){
+  var c=[];
+  if(R_NUM[R_MODO].indexOf(i)>=0) c.push("n");
+  if(R_PROD[R_MODO]===i) c.push("c-prod");
+  else if(R_QUEBRA[R_MODO].indexOf(i)<0) c.push("c-curta");
+  return c.length?' class="'+c.join(" ")+'"':'';
+}
 
-function rTabela(rows,clicavel){
-  var cols=R_COLS[R_MODO], h='<table class="tb"><thead><tr>';
-  cols.forEach(function(c,i){ h+='<th'+(R_NUM[R_MODO].indexOf(i)>=0?' class="n"':'')+'>'+c+'</th>'; });
+// larguras fixas (%) das colunas no PDF — o nome do produto fica com a maior parte
+var R_LARG={val:[32,11,7,7,10,9,12,12],acoes:[9,30,11,9,12,6,8,15],conf:[13,42,13,8,11,13],par:[42,13,9,9,12,15]};
+function colgroup(larg){ return '<colgroup>'+larg.map(function(w){ return '<col style="width:'+w+'%">'; }).join("")+'</colgroup>'; }
+function rTabela(rows,clicavel,impressao){
+  var cols=R_COLS[R_MODO], h=impressao?'<table class="tb pt">'+colgroup(R_LARG[R_MODO])+'<thead><tr>':'<table class="tb"><thead><tr>';
+  cols.forEach(function(c,i){ h+='<th'+rClasse(i)+'>'+c+'</th>'; });
   h+='</tr></thead><tbody>';
   var grupoAtual=null;
   rows.forEach(function(l){
@@ -1523,7 +1552,7 @@ function rTabela(rows,clicavel){
     }
     var cel=rCelulas(l,clicavel), cls=(R_MODO==="val"&&l.qtd?"p-"+faixa(l.dias):"")+(R_MODO==="val"&&!l.qtd?" resolvido":"")+(clicavel?" lk":"");
     h+='<tr class="'+cls+'"'+(clicavel?' onclick="abrirItem(\''+esc(l.codigo)+'\',\'BUSCA\')"':'')+'>';
-    cel.forEach(function(c,i){ h+='<td'+(R_NUM[R_MODO].indexOf(i)>=0?' class="n"':'')+'>'+c+'</td>'; });
+    cel.forEach(function(c,i){ h+='<td'+rClasse(i)+'>'+c+'</td>'; });
     h+='</tr>';
   });
   return h+'</tbody></table>';
@@ -1544,9 +1573,9 @@ function renderRel(){
 
   if(R_MODO!=="par"){
     h+='<div class="flt-r"><div class="flt-l">'+(R_MODO==="val"?"Validade entre":(R_MODO==="acoes"?"Ação registrada entre":"Conferido entre"))+'</div>'+
-       '<input class="inp dt" type="date" value="'+R_DE+'" onchange="rData(\'de\',this.value)" title="De">'+
+       '<input class="inp dt" type="date" value="'+R_DE+'" onclick="abrirCal(this)" onchange="rData(\'de\',this.value)" title="De">'+
        '<span class="m">até</span>'+
-       '<input class="inp dt" type="date" value="'+R_ATE+'" onchange="rData(\'ate\',this.value)" title="Até">'+
+       '<input class="inp dt" type="date" value="'+R_ATE+'" onclick="abrirCal(this)" onchange="rData(\'ate\',this.value)" title="Até">'+
        (R_MODO==="val"&&!R_DE?'<span class="m" style="font-size:0.72rem">(sem data inicial = inclui os vencidos)</span>':'')+
        '</div><div class="flt-r">'+
        R_ATALHOS[R_MODO].map(function(a,i){ return '<button class="chip" onclick="rAtalho('+i+')">'+a[0]+'</button>'; }).join("")+
@@ -1629,7 +1658,7 @@ function gerarPdfRel(){
     ' · ordem: '+ordNome+' · '+rows.length+' linha(s), '+n2(un)+' un</p>'+
     '<p>Emitido por '+esc(USER.nome||USER.email)+' em '+br(hojeIso())+'</p></div>'+
     (R_MODO==="acoes"?htmlTotaisAcoes(rows,true):"")+
-    rTabela(rows,false)+
+    rTabela(rows,false,true)+
     '<div class="prt-foot">'+(R_MODO==="val"
       ? "Situação calculada sobre a última conferência de cada produto, na data de emissão."
       : R_MODO==="par" ? "Parado = mesma quantidade ou mais desde a conferência anterior, feita há "+PARADO_MIN_DIAS+" dias ou mais."
@@ -1993,12 +2022,12 @@ function gerarPdf(){
   var h='<div class="prt-h"><h1>Validades — Mercearia Liberdade '+LOJA+'</h1>'+
     '<p>'+(V_CAT==="todas"?"Todas as categorias":esc(V_CAT))+' · '+esc(rotF[V_FAIXA])+
     ' · '+lista.length+' lote(s) · emitido por '+esc(USER.nome||USER.email)+' em '+br(hojeIso())+'</p></div>'+
-    '<table><thead><tr><th>Produto</th><th>Categoria</th><th class="n">Qtd</th><th>Validade</th>'+
-    '<th>Situação</th><th>Conferido</th></tr></thead><tbody>';
+    '<table class="pt">'+colgroup([44,13,7,11,11,14])+'<thead><tr><th class="c-prod">Produto</th><th class="c-curta">Categoria</th><th class="n c-curta">Qtd</th><th class="c-curta">Validade</th>'+
+    '<th class="c-curta">Situação</th><th class="c-curta">Conferido</th></tr></thead><tbody>';
   lista.forEach(function(l){
-    h+='<tr class="p-'+faixa(l.dias)+'"><td>'+esc(l.nome)+'<br><span style="color:#9ca3af">'+esc(l.codigo)+'</span></td>'+
-       '<td>'+esc(l.categoria)+'</td><td class="n">'+n2(l.qtd)+'</td><td>'+br(l.validade)+'</td>'+
-       '<td><b>'+txtDias(l.dias)+'</b></td><td>'+brCurto(l.data)+' · '+esc(quem(l.por))+'</td></tr>';
+    h+='<tr class="p-'+faixa(l.dias)+'"><td class="c-prod">'+esc(l.nome)+'<span class="cd">'+esc(l.codigo)+'</span></td>'+
+       '<td class="c-curta">'+esc(l.categoria)+'</td><td class="n c-curta">'+n2(l.qtd)+'</td><td class="c-curta">'+br(l.validade)+'</td>'+
+       '<td class="c-curta"><b>'+txtDias(l.dias)+'</b></td><td class="c-curta">'+brCurto(l.data)+' · '+esc(quem(l.por))+'</td></tr>';
   });
   h+='</tbody></table><div class="prt-foot">Situação calculada sobre a última conferência de cada produto. '+
      'Lotes conferidos há mais de 7 dias podem ter mudado de quantidade.</div>';
