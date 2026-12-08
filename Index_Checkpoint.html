@@ -345,7 +345,7 @@ textarea.reu-in{min-height:70px;resize:vertical;line-height:1.5}
 .reu-fh-t{font-family:var(--fh);font-size:1.25rem;font-weight:800;color:#fff;line-height:1.25}
 .reu-fh-m{font-size:.8rem;color:var(--mu);margin-top:4px;line-height:1.6}
 .reu-fh-m .dot{margin:0 6px;opacity:.5}
-.reu-fh-a{display:flex;gap:6px;flex-wrap:wrap}
+.reu-fh-a{display:flex;gap:6px;flex-wrap:wrap;flex-basis:100%;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}
 .reu-fh-a .btn-sec{padding:7px 11px;font-size:.78rem}
 .reu-pas{display:flex;flex-wrap:wrap;gap:10px 16px}
 .reu-pa{display:flex;align-items:center;gap:8px;min-width:0}
@@ -5459,7 +5459,7 @@ function reuRenderFichaCorpo(box){
   var avs=ids.map(function(id){ var p=findLider(id); if(!p) return ''; nomesSis.push(p.nome);
       return '<div class="reu-pa">'+avatarHTML(p,30)+'<div><b>'+esc(p.nome)+'</b><span>'+esc(p.funcao||'')+'</span></div></div>'; }).join('');
   var ext=reuLista(r.participantes_nomes).filter(function(n){ return nomesSis.indexOf(n)<0; })
-      .map(function(n){ return '<div class="reu-pa"><span class="reu-ini">'+esc(n.charAt(0).toUpperCase())+'</span><div><b>'+esc(n)+'</b><span>fora do sistema</span></div></div>'; }).join('');
+      .map(function(n){ var x=reuConvidado(n); return '<div class="reu-pa"><span class="reu-ini">'+esc(x.nome.charAt(0).toUpperCase())+'</span><div><b>'+esc(x.nome)+'</b><span>'+esc(x.papel)+'</span></div></div>'; }).join('');
   var nPart=reuLista(r.participantes_nomes).length;
   var parts='<div class="reu-lbl">Participantes ('+nPart+')</div><div class="reu-pas">'+(avs+ext||'<span class="reu-sub">—</span>')+'</div>';
 
@@ -5632,6 +5632,13 @@ function reuAbrirCob(id){ REU_COB_ABERTA=id; reuRenderFicha(); }
 function reuCobToggle(){ var v=(el('cob-ent')||{}).value; var d=el('cob-desvio'); if(d) d.style.display=(v==='nao'||v==='parcial')?'block':'none'; }
 
 /* ══ AÇÕES ══ */
+/* convidado (fora da lista de gestores): "Nome (papel)" vira nome + papel */
+var REU_PAPEIS_FIXOS={ 'ruan':'Consultor Financeiro' };
+function reuConvidado(n){
+  var m=String(n||'').match(/^(.*?)\s*\((.+)\)\s*$/), nome=m?m[1]:String(n||''), papel=m?m[2]:'';
+  papel=papel||REU_PAPEIS_FIXOS[reuNorm(nome).split(' ')[0]]||'Convidado';
+  return { nome:nome, papel:papel.charAt(0).toUpperCase()+papel.slice(1) };
+}
 function reuDado(r,extra){
   var d={};
   REU_CAMPOS.forEach(function(k){ d[k]=(r&&r[k]!=null)?r[k]:''; });
