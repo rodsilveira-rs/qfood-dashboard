@@ -438,11 +438,16 @@ input[type=file]{padding:8px;font-size:.8rem;}
       <div><label>Setor</label><input id="c-setor" list="setores"><datalist id="setores"></datalist></div>
     </div>
     <div class="grid g3">
-      <div><label>Gestor (e-mail)</label><select id="c-gestor"></select></div>
-      <div><label>Papel</label><select id="c-papel">
+      <div><label>Papel</label><select id="c-papel" onchange="aoTrocarPapel()">
         <option value="operador">Operador</option><option value="coordenador">Coordenador</option><option value="gestor">Gestor</option>
       </select></div>
+      <div><label>E-mail de login desta pessoa</label><input id="c-email" placeholder="nome@qfoodcompany.com.br"></div>
       <div><label>Ativo</label><select id="c-ativo"><option value="sim">Sim</option><option value="nao">Não</option></select></div>
+    </div>
+    <div class="nota" id="c-email-nota" style="margin:-4px 0 12px"></div>
+    <div class="grid g2">
+      <div><label>Responde a (gestor)</label><select id="c-gestor"></select></div>
+      <div><label>&nbsp;</label><div class="nota" id="c-gestor-nota">É quem conduz a 1-on-1 desta pessoa.</div></div>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn pri" onclick="salvarColaborador()">Salvar colaborador</button>
@@ -826,14 +831,34 @@ function montarSelects(){
   el("d-colab").innerHTML = '<option value="">— selecione —</option>' + opts;
   el("f-doc-colab").innerHTML = '<option value="">Todos</option>' + opts;
 
-  // Gestores possíveis: eu + quem já é gestor de alguém na minha carteira
+  // Gestores possíveis, em três fontes:
+  //  1) eu mesmo;
+  //  2) quem está cadastrado com papel gestor/coordenador E tem e-mail
+  //     preenchido — é o que permite vincular o time a um gestor novo,
+  //     como o Túlio, antes de ele ter alguém embaixo;
+  //  3) e-mails que já aparecem como gestor_email de alguém (legado).
   var gestores = {};
   gestores[USER.email] = "Eu (" + USER.email + ")";
+
   EQUIPE.forEach(function(c){
-    var g = String(c.gestor_email||"").toLowerCase();
+    var em = String(c.email || "").toLowerCase().trim();
+    var pp = String(c.papel || "").toLowerCase().trim();
+    if(em && (pp === "gestor" || pp === "coordenador")){
+      gestores[em] = c.nome + " — " + em;
+    }
+  });
+
+  EQUIPE.forEach(function(c){
+    var g = String(c.gestor_email||"").toLowerCase().trim();
     if(g && !gestores[g]) gestores[g] = g;
   });
-  el("c-gestor").innerHTML = Object.keys(gestores).map(function(g){
+
+  var chaves = Object.keys(gestores).sort(function(a, b){
+    if(a === USER.email) return -1;
+    if(b === USER.email) return 1;
+    return String(gestores[a]).localeCompare(String(gestores[b]), "pt-BR", {sensitivity:"base"});
+  });
+  el("c-gestor").innerHTML = chaves.map(function(g){
     return '<option value="'+esc(g)+'">'+esc(gestores[g])+'</option>';
   }).join("");
 
@@ -1359,27 +1384,57 @@ function editarColab(id){
   setVal("c-id", c.id); setVal("c-nome", c.nome); setVal("c-empresa", c.empresa);
   setVal("c-setor", c.setor); setVal("c-gestor", String(c.gestor_email||"").toLowerCase());
   setVal("c-papel", String(c.papel||"operador").toLowerCase());
+  setVal("c-email", String(c.email||"").toLowerCase());
   setVal("c-ativo", String(c.ativo||"sim").toLowerCase());
+  aoTrocarPapel();
   irPara("colab");
 }
+
 function limparColab(){
-  ["c-id","c-nome","c-setor"].forEach(function(i){ setVal(i, ""); });
+  ["c-id","c-nome","c-setor","c-email"].forEach(function(i){ setVal(i, ""); });
   setVal("c-empresa","qfood"); setVal("c-papel","operador"); setVal("c-ativo","sim");
   setVal("c-gestor", USER.email);
+  aoTrocarPapel();
+}
+
+/* O e-mail só importa para quem lidera alguém: é a chave que liga
+   o time a essa pessoa e faz a hierarquia descer através dela. */
+function aoTrocarPapel(){
+  var p = val("c-papel");
+  var lidera = (p === "gestor" || p === "coordenador");
+  var nota = el("c-email-nota");
+  if(!nota) return;
+  nota.innerHTML = lidera
+    ? '<b>Obrigatório para quem lidera.</b> Precisa ser o mesmo e-mail que a pessoa usa para entrar no sistema. ' +
+      'É ele que faz o nome aparecer no campo "Responde a" e que liga o time a ela.'
+    : 'Opcional para operador. Preencha se um dia essa pessoa for liderar alguém.';
 }
 
 function salvarColaborador(){
   if(!val("c-nome")) return aviso("Informe o nome.", "err");
+
+  var papel = val("c-papel");
+  var email = val("c-email").toLowerCase();
+  var lidera = (papel === "gestor" || papel === "coordenador");
+
+  if(lidera && !email)
+    return aviso("Informe o e-mail de login: sem ele, esta pessoa não aparece como opção de gestor e não consegue enxergar a equipe dela.", "err");
+  if(email && email.indexOf("@") < 0)
+    return aviso("E-mail inválido.", "err");
+
   // Reaproveita o endpoint do Checklist — cadastro único, sem duplicar lógica
   post("checklist", "salvarColaborador", {
     autorEmail: USER.email,
     autorPerfil: (CTX && CTX.superadmin) ? "admin" : "gestor",
     id: val("c-id"), nome: val("c-nome"), empresa: val("c-empresa"),
     setor: val("c-setor"), gestor_email: val("c-gestor"),
-    papel: val("c-papel"), ativo: val("c-ativo") === "sim"
+    papel: papel, email: email, ativo: val("c-ativo") === "sim"
   }).then(function(r){
     if(!r.ok) return aviso("Erro: " + r.error, "err");
-    aviso("Colaborador salvo.", "ok"); limparColab(); carregarTudo();
+    aviso(lidera
+      ? 'Gestor salvo. Agora ele aparece no campo "Responde a" ao cadastrar o time dele.'
+      : "Colaborador salvo.", "ok");
+    limparColab(); carregarTudo();
   });
 }
 
