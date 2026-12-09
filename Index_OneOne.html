@@ -451,6 +451,21 @@ input[type=file]{padding:8px;font-size:.8rem;}
   </div>
   <div class="card">
     <div class="sec">Cadastrados na minha carteira</div>
+    <div class="grid g3">
+      <div><label>Buscar</label><input id="f-col-nome" placeholder="Nome ou setor…" oninput="renderColaboradores()"></div>
+      <div><label>Empresa</label><select id="f-col-emp" onchange="renderColaboradores()">
+        <option value="">Todas</option>
+        <option value="qfood">Q Food Company</option>
+        <option value="mercearia">Mercearia Liberdade</option>
+        <option value="sushi">Sushi Trip</option>
+      </select></div>
+      <div><label>Papel</label><select id="f-col-papel" onchange="renderColaboradores()">
+        <option value="">Todos</option>
+        <option value="gestor">Gestor</option>
+        <option value="coordenador">Coordenador</option>
+        <option value="operador">Operador</option>
+      </select></div>
+    </div>
     <div id="tab-colab"><div class="load">Carregando…</div></div>
   </div>
 </div>
@@ -534,8 +549,9 @@ input[type=file]{padding:8px;font-size:.8rem;}
     </div>
     <div class="grid g3">
       <div id="d-dias-box" class="hide"><label>Dias de suspensão</label><input type="number" id="d-dias" min="1" max="30"></div>
-      <div style="grid-column:span 2"><label>Arquivo (PDF, JPG ou PNG — até 8 MB)</label><input type="file" id="d-file" accept="application/pdf,image/jpeg,image/png"></div>
+      <div id="d-file-box" style="grid-column:span 2"><label>Arquivo — opcional (PDF, JPG ou PNG, até 8 MB)</label><input type="file" id="d-file" accept="application/pdf,image/jpeg,image/png"></div>
     </div>
+    <div class="nota" id="d-file-nota" style="margin:-4px 0 12px"></div>
     <div class="fld"><label>Motivo *</label>
       <textarea id="d-motivo" placeholder="Ex.: ausência sem justificativa nos dias 12 e 13/08, conforme registro de ponto."></textarea></div>
     <div class="fld"><label>Observação</label>
@@ -784,7 +800,9 @@ function carregarTudo(){
     if(CTX.superadmin) el("tab-painel").classList.remove("hide");
     return Promise.all([ api("listarColaboradores"), api("listarSessoes"), api("listarAcoes"), api("kpis"), api("listarDocs") ]);
   }).then(function(rs){
-    EQUIPE  = (rs[0] && rs[0].colaboradores) || [];
+    EQUIPE  = ((rs[0] && rs[0].colaboradores) || []).sort(function(a, b){
+      return String(a.nome||"").localeCompare(String(b.nome||""), "pt-BR", {sensitivity:"base"});
+    });
     SESSOES = (rs[1] && rs[1].sessoes) || [];
     ACORDOS = (rs[2] && rs[2].acoes) || [];
     KPIS    = (rs[3] && rs[3].kpis) || null;
@@ -1296,16 +1314,43 @@ function ciencia(quem){
 
 /* ══════════ COLABORADORES ══════════ */
 function renderColaboradores(){
-  el("tab-colab").innerHTML = EQUIPE.length === 0
-    ? '<div class="load">Nenhum colaborador na sua carteira ainda.</div>'
-    : '<table class="st"><thead><tr><th>Nome</th><th>Empresa</th><th>Setor</th><th>Gestor</th><th>Papel</th><th></th></tr></thead><tbody>' +
-      EQUIPE.map(function(c){
-        return '<tr><td><b>' + esc(c.nome) + '</b></td><td class="nota">' + esc(c.empresa) + '</td>' +
-          '<td class="nota">' + esc(c.setor||"—") + '</td>' +
-          '<td class="nota">' + esc(String(c.gestor_email||"").split("@")[0]) + '</td>' +
-          '<td class="nota">' + esc(c.papel||"—") + '</td>' +
-          '<td><button class="btn sm" onclick="editarColab(\'' + c.id + '\')">Editar</button></td></tr>';
-      }).join("") + '</tbody></table>';
+  var box = el("tab-colab"); if(!box) return;
+
+  var q     = (val("f-col-nome") || "").toLowerCase();
+  var fEmp  = val("f-col-emp");
+  var fPap  = val("f-col-papel");
+
+  // EQUIPE já chega ordenada por nome (pt-BR, ignorando acento)
+  var lista = EQUIPE.filter(function(c){
+    if(fEmp && String(c.empresa) !== fEmp) return false;
+    if(fPap && String(c.papel||"").toLowerCase() !== fPap) return false;
+    if(q){
+      var alvo = (String(c.nome||"") + " " + String(c.setor||"")).toLowerCase();
+      if(alvo.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+
+  if(EQUIPE.length === 0){
+    box.innerHTML = '<div class="load">Nenhum colaborador na sua carteira ainda.</div>';
+    return;
+  }
+  if(lista.length === 0){
+    box.innerHTML = '<div class="load">Nenhum colaborador encontrado com esse filtro.</div>';
+    return;
+  }
+
+  box.innerHTML =
+    '<div class="nota" style="margin-bottom:10px">' + lista.length +
+      ' de ' + EQUIPE.length + ' colaborador(es)</div>' +
+    '<table class="st"><thead><tr><th>Nome</th><th>Empresa</th><th>Setor</th><th>Gestor</th><th>Papel</th><th></th></tr></thead><tbody>' +
+    lista.map(function(c){
+      return '<tr><td><b>' + esc(c.nome) + '</b></td><td class="nota">' + esc(c.empresa) + '</td>' +
+        '<td class="nota">' + esc(c.setor||"—") + '</td>' +
+        '<td class="nota">' + esc(String(c.gestor_email||"").split("@")[0]) + '</td>' +
+        '<td class="nota">' + esc(c.papel||"—") + '</td>' +
+        '<td><button class="btn sm" onclick="editarColab(\'' + c.id + '\')">Editar</button></td></tr>';
+    }).join("") + '</tbody></table>';
 }
 
 function editarColab(id){
@@ -1449,7 +1494,19 @@ function usarRoteiro(n){
 
 /* ══════════ ADVERTÊNCIAS E SUSPENSÕES ══════════ */
 function aoTrocarTipoDoc(){
-  el("d-dias-box").classList.toggle("hide", val("d-tipo") !== "Suspensão");
+  var t = val("d-tipo");
+  el("d-dias-box").classList.toggle("hide", t !== "Suspensão");
+
+  // Advertência verbal não gera documento. O campo de arquivo sai da tela
+  // para não dar a impressão de que o anexo é obrigatório.
+  var verbal = (t === "Advertência Verbal");
+  el("d-file-box").classList.toggle("hide", verbal);
+  if(verbal){
+    var f = el("d-file"); if(f) f.value = "";
+    el("d-file-nota").innerHTML = "Advertência <b>verbal</b> não tem documento para anexar — descreva o motivo e salve. O registro entra no histórico do mesmo jeito.";
+  } else {
+    el("d-file-nota").textContent = t ? "O anexo é opcional. Sem arquivo, fica registrado só o texto." : "";
+  }
 }
 
 function limparDoc(){
