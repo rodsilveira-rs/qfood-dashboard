@@ -5584,7 +5584,8 @@ function reuLinhaQuadro(t,central){
     var tid=reuAttr(t.id);
     acoes='<div class="reu-acoes">'+
       (f.c!=='amarelo'?'<button class="reu-mini" onclick="tarMarcar(\''+tid+'\',\'em_risco\')">🟡 Em risco</button>':'<button class="reu-mini" onclick="tarMarcar(\''+tid+'\',\'pendente\')">↩ Voltou ao prazo</button>')+
-      '<button class="reu-mini" onclick="tarMarcar(\''+tid+'\',\'concluido\')">🟢 Concluído</button></div>';
+      '<button class="reu-mini" onclick="tarMarcar(\''+tid+'\',\'concluido\')">🟢 Concluído</button>'+
+      '<button class="reu-mini" onclick="tarEditarAbrir(\''+tid+'\')">✏️ Editar</button></div>';
   }
   var critCls=String(t.criticidade||'')==='critica'?' class="tr-crit"':'';
   var acao='<td data-l="Ação">'+reuCrit(t)+'<strong>'+esc(t.acao)+'</strong>'+(t.__pendente?' <span class="reu-pend-s">⏳</span>':'')+(sub.length?'<div class="reu-sub">'+sub.join(' · ')+'</div>':'')+
@@ -5854,6 +5855,75 @@ function tarMarcar(tid,novo){
     REU_OCUPADO=false;
     if(!res.ok) return reuMsg('reu-ficha-msg','✗ Não foi gravado — '+res.erro,'#e63329');
     reuRecarregarTudo().then(function(){ if(res.pendente) reuMsg('reu-ficha-msg',REU_MSG_PENDENTE,'#ffaa2b'); });
+  });
+}
+
+/* editar responsável e prazo de um compromisso (Central e quadro da reunião) */
+var TAR_ED=null;
+function tarSomarDias(iso,n){ var d=new Date(iso+'T12:00:00'); d.setDate(d.getDate()+n); return d.toISOString().substring(0,10); }
+function tarEditarAbrir(tid){
+  var t=(TAREFAS_REU||[]).filter(function(x){ return x.id===tid; })[0]; if(!t) return;
+  if(!tarPodeAtualizar(t)) return;
+  TAR_ED=tid;
+  var adm=reuPodeEditar(), p0=tarPrazoIso(t);
+  var ids=todosLideres().map(function(p){ return p.id; });
+  var atual=''; todosLideres().forEach(function(p){ if(!atual && reuEmailDe(p.id) && reuEmailDe(p.id).toLowerCase()===String(t.dono||'').toLowerCase()) atual=p.id; });
+  var opts=(atual?'':'<option value="">'+esc(t.donoNome||'—')+'</option>')+todosLideres().map(function(p){ return '<option value="'+p.id+'"'+(p.id===atual?' selected':'')+'>'+esc(p.nome)+(reuEmailDe(p.id)?'':' (sem e-mail)')+'</option>'; }).join('');
+  var base=(p0 && p0>=hoje())?p0:hoje();
+  var atalhos=[7,15,30].map(function(n){ return '<button type="button" class="reu-mini" onclick="tarEdAdiar('+n+')">+'+n+' dias</button>'; }).join(' ');
+  var ov=el('tar-ed-modal');
+  if(!ov){ ov=document.createElement('div'); ov.className='ovm'; ov.id='tar-ed-modal'; ov.onclick=function(e){ if(e.target===ov) tarEditarFechar(); }; document.body.appendChild(ov); }
+  ov.innerHTML='<div class="modalm" style="max-width:520px"><button class="mclose" onclick="tarEditarFechar()">✕</button>'+
+    '<div class="modalm-head"><div class="ct" style="margin:0">✏️ Editar compromisso</div><div class="role">'+esc(t.acao)+'</div></div>'+
+    '<div class="modalm-body reu-f">'+
+      '<div style="margin-bottom:12px"><label class="t">Responsável único</label><select id="tar-ed-resp"'+(adm?'':' disabled')+'>'+opts+'</select>'+
+        (adm?'':'<div class="hint">Só o admin troca o responsável.</div>')+'</div>'+
+      '<div style="margin-bottom:6px"><label class="t">Prazo'+(p0?' (atual: '+reuDataBR(p0)+')':' (ainda a definir)')+'</label><input type="date" id="tar-ed-prazo" min="'+hoje()+'" value="'+reuAttr(p0 && p0>=hoje()?p0:'')+'" data-base="'+base+'"></div>'+
+      '<div style="margin-bottom:12px">'+atalhos+'</div>'+
+      '<div style="margin-bottom:12px"><label class="t">Motivo da mudança'+(p0?' *':'')+'</label><input type="text" id="tar-ed-mot" maxlength="200" placeholder="'+(p0?'Obrigatório ao mudar um prazo já combinado':'Opcional')+'"></div>'+
+      '<div class="rep-actions"><button class="btn-save" id="tar-ed-btn" onclick="tarEditarSalvar()">💾 Salvar</button><button class="btn-sec" onclick="tarEditarFechar()">Cancelar</button><span class="rep-msg" id="tar-ed-msg"></span></div>'+
+    '</div></div>';
+  ov.classList.add('open');
+}
+function tarEdAdiar(n){ var i=el('tar-ed-prazo'); if(!i) return; var b=i.value||i.getAttribute('data-base')||hoje(); if(b<hoje()) b=hoje(); i.value=tarSomarDias(b,n); }
+function tarEditarFechar(){ var ov=el('tar-ed-modal'); if(ov) ov.classList.remove('open'); TAR_ED=null; }
+function tarEditarSalvar(){
+  if(REU_OCUPADO || reuSemSessao('tar-ed-msg')) return;
+  var t=(TAREFAS_REU||[]).filter(function(x){ return x.id===TAR_ED; })[0]; if(!t) return;
+  var adm=reuPodeEditar();
+  var rid=(el('tar-ed-resp')||{}).value||'';
+  var prazo=(el('tar-ed-prazo')||{}).value||'';
+  var mot=String((el('tar-ed-mot')||{}).value||'').trim();
+  var p0=tarPrazoIso(t);
+  var novoDono=adm && rid ? reuEmailDe(rid) : '';
+  var pN=(adm && rid)?findLider(rid):null;
+  var mudouResp=!!pN && (pN.nome!==t.donoNome || (novoDono||'').toLowerCase()!==String(t.dono||'').toLowerCase());
+  var mudouPrazo=!!(prazo && prazo!==p0);
+  if(!mudouResp && !mudouPrazo) return reuMsg('tar-ed-msg','Nada mudou.','var(--mu)');
+  if(prazo && prazo<hoje()) return reuMsg('tar-ed-msg','⚠ O prazo não pode ficar no passado.','#ffaa2b');
+  if(mudouPrazo && p0 && mot.length<5) return reuMsg('tar-ed-msg','⚠ Informe o motivo da mudança de prazo.','#ffaa2b');
+  var n=JSON.parse(JSON.stringify(t)), agora=new Date().toISOString(), quem=reuEmail(), txt=[];
+  if(mudouResp){
+    txt.push('Responsável: '+(t.donoNome||t.dono||'—')+' → '+pN.nome);
+    n.dono=novoDono; n.donoNome=pN.nome;
+  }
+  if(mudouPrazo){
+    if(p0){
+      if(!n.prazoOriginal) n.prazoOriginal=p0;
+      n.prazoHist=(n.prazoHist||[]).concat([{ de:p0, para:prazo, motivo:mot, por:quem, em:agora }]);
+      n.motivoRepactuacao=mot;
+      txt.push('Prazo: '+reuDataBR(p0)+' → '+reuDataBR(prazo));
+    } else txt.push('Prazo definido: '+reuDataBR(prazo));
+    n.prazo=prazo;
+  }
+  n.comentarios=(n.comentarios||[]).concat([{ tipo:'edicao', texto:'✏️ '+txt.join(' · ')+(mot?'. Motivo: '+mot:''), autor:reuNomeUsuario(), email:quem, ts:agora, em:agora }]);
+  REU_OCUPADO=true; var b=el('tar-ed-btn'); if(b) b.disabled=true;
+  reuMsg('tar-ed-msg','⏳ gravando na Tarefas...','var(--mu)');
+  tarSalvar(n,t).then(function(res){
+    REU_OCUPADO=false; var b2=el('tar-ed-btn'); if(b2) b2.disabled=false;
+    if(!res.ok) return reuMsg('tar-ed-msg','✗ Não foi gravado — '+res.erro,'#e63329');
+    tarEditarFechar();
+    reuRecarregarTudo();
   });
 }
 
