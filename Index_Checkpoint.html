@@ -2221,7 +2221,7 @@ function renderReportForm(r){
   }).join('');
   var nota='Salva no aparelho e envia ao banco de dados.';
   var kd=kdTem(r.id);
-  return '<div class="card"><div class="sec">📝 Report diário'+(kd?'':' — 4 linhas')+'</div><div class="rep-head"><label>Data</label><input type="date" id="rep-'+r.id+'-data" value="'+iso+'" onchange="reportTrocarData(\''+r.id+'\')"><span id="rep-'+r.id+'-status"></span></div>'+(kd?kdCartaoHTML(r.id,'')+kdObsAbre(r.id,campos):campos)+'<div class="rep-actions"><button class="btn-save" onclick="'+(kd?'kdSalvarForm':'salvarReport')+'(\''+r.id+'\')">💾 Salvar report</button><button class="btn-save rpu-wa" id="rpu-wa-'+r.id+'" onclick="repEnviarWhats(\''+r.id+'\')"'+(reportEntregue(r.id,iso)?'':' disabled')+'>📲 Enviar ao '+CEO_NOME+' no WhatsApp</button><span id="rep-'+r.id+'-msg" class="rep-msg"></span></div><div class="rota-nota">'+nota+'</div></div>';
+  return '<div class="card"><div class="sec">📝 Report diário'+(kd?'':' — 4 linhas')+'</div><div class="rep-head"><label>Data</label><input type="date" id="rep-'+r.id+'-data" value="'+iso+'" onchange="reportTrocarData(\''+r.id+'\')"><span id="rep-'+r.id+'-status"></span></div>'+(kd?kdCartaoHTML(r.id,'')+kdObsAbre(r.id,campos):campos)+'<div class="rep-actions"><button class="btn-save" onclick="'+(kd?'kdSalvarForm':'salvarReport')+'(\''+r.id+'\')">💾 Salvar report</button><button class="btn-save rpu-wa" id="rpu-wa-'+r.id+'" onclick="repEnviarWhats(\''+r.id+'\')"'+(reportEntregue(r.id,iso)?'':' disabled')+'>📋 Copiar e enviar</button><span id="rep-'+r.id+'-msg" class="rep-msg"></span></div><div class="rota-nota">'+nota+'</div></div>';
 }
 function statusInlineHTML(e){ return e?'<span class="chip-status chip-ok">● entregue</span>':'<span class="chip-status chip-na">● não entregue</span>'; }
 function atualizarStatusInline(id,iso){ var e=el('rep-'+id+'-status'); if(e) e.innerHTML=statusInlineHTML(reportEntregue(id,iso)); }
@@ -4076,7 +4076,7 @@ function vndAcumLancar(empId){
 
 /* ══════════════════════════════════════════════════════════════
    REPORT ÚNICO AO CEO — cada gestor preenche venda, plano e as 4 linhas
-   no mesmo card, salva com um botão e envia direto ao Adilson pelo WhatsApp
+   no mesmo card, salva com um botão e copia o report para o grupo do gestor no WhatsApp
    ══════════════════════════════════════════════════════════════ */
 var VND_MAIS = window.VND_MAIS||{};   /* painel completo aberto/fechado por empresa */
 var CEO_WHATS = '5527997094353';   /* Adilson — +55 27 99709-4353 */
@@ -4104,9 +4104,9 @@ function repCamposHTML(r,iso){
 }
 function repRodapeHTML(r){
   return '<div class="rpu-foot"><button class="btn-save rpu-save" onclick="repSalvarTudo(\''+r.id+'\')">💾 Salvar report</button>'+
-    '<button class="btn-save rpu-wa" id="rpu-wa-'+r.id+'" onclick="repEnviarWhats(\''+r.id+'\')" disabled>📲 Enviar ao '+CEO_NOME+' no WhatsApp</button>'+
+    '<button class="btn-save rpu-wa" id="rpu-wa-'+r.id+'" onclick="repEnviarWhats(\''+r.id+'\')" disabled>📋 Copiar e enviar</button>'+
     '<span id="rep-'+r.id+'-msg" class="rep-msg"></span></div>'+
-    '<div class="rpu-nota" id="rpu-nota-'+r.id+'">Um botão salva tudo: venda, canais, plano'+(kdTem(r.id)?', indicadores e observações':' e as 4 linhas')+'. Depois de salvar, o botão verde abre o WhatsApp do '+CEO_NOME+' com o report pronto — é só conferir e enviar.</div>';
+    '<div class="rpu-nota" id="rpu-nota-'+r.id+'">Um botão salva tudo: venda, canais, plano'+(kdTem(r.id)?', indicadores e observações':' e as 4 linhas')+'. Depois de salvar, o botão verde <b>copia o report pronto</b> — é só colar no seu grupo do WhatsApp e enviar.</div>';
 }
 /* data única do report = dia da venda */
 function repDataRef(pid){
@@ -4144,8 +4144,8 @@ function repSalvarTudo(pid){
   Promise.all(envios).then(function(res){
     var falha=res.filter(function(x){ return x&&x.ok===false&&!x.enfileirado; })[0], fila=res.some(function(x){ return x&&x.enfileirado; });
     if(falha) msg('✗ Não foi salvo na base de dados — '+(falha.erro||'erro')+'. Ficou só neste aparelho; clique em Salvar novamente.','#e63329');
-    else if(fila) msg('⏳ Sem conexão — salvo neste aparelho e na fila. Já pode enviar ao '+CEO_NOME+'.','#ffaa2b');
-    else msg('✓ Salvo às '+agoraHora()+' — venda, plano e report. Agora envie ao '+CEO_NOME+'.','var(--ok)');
+    else if(fila) msg('⏳ Sem conexão — salvo neste aparelho e na fila. Já pode copiar e enviar no seu grupo.','#ffaa2b');
+    else msg('✓ Salvo às '+agoraHora()+' — venda, plano e report. Agora clique em Copiar e enviar e cole no seu grupo.','var(--ok)');
     repWhatsEstado(pid);
     var b=el('rpu-wa-'+pid); if(b&&!b.disabled) b.classList.add('rpu-pulse');
   });
@@ -4224,9 +4224,19 @@ function repTextoCEO(pid,iso){
 function repEnviarWhats(pid){
   var iso=(el('rep-'+pid+'-data')||{}).value||ontem();
   if(!reportEntregue(pid,iso)){ setTxt('rep-'+pid+'-msg','⚠ Salve o report antes de enviar.'); return; }
-  var url='https://wa.me/'+CEO_WHATS+'?text='+encodeURIComponent(repTextoCEO(pid,iso));
-  var w=window.open(url,'_blank'); if(!w) location.href=url;
+  repCopiarTexto(repTextoCEO(pid,iso),'rep-'+pid+'-msg');
   var b=el('rpu-wa-'+pid); if(b) b.classList.remove('rpu-pulse');
+}
+/* copia o report para o gestor colar no grupo do WhatsApp dele */
+function repCopiarTexto(txt,msgId){
+  function ok(){ setTxt(msgId,'✓ Report copiado — cole no seu grupo do WhatsApp e envie.'); var m=el(msgId); if(m) m.style.color='var(--ok)'; }
+  function manual(){
+    var t=document.createElement('textarea'); t.value=txt; t.setAttribute('readonly',''); t.style.position='fixed'; t.style.opacity='0'; document.body.appendChild(t);
+    t.select(); var feito=false; try{ feito=document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(t);
+    if(feito) ok(); else prompt('Copie o report e cole no seu grupo:',txt);
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok,manual); else manual();
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -4330,8 +4340,7 @@ function qfEnviarWhats(empId){
   var emp=vndEmp(empId), iso=(el('vnd-data-'+empId)||{}).value||vndRef(emp), v=recValorDia(empId,iso);
   if(v===''||v==null){ setTxt('vnd-msg-'+empId,'⚠ Salve a venda antes de enviar.'); return; }
   var txt=CEO_NOME+', segue o report de vendas — '+emp.nome+' 👇\n\n'+repBlocoEmp(emp,iso,((findPessoa(emp.envioPor)||findLider(emp.envioPor)||{}).nome)||'Rodrigo').join('\n');
-  var url='https://wa.me/'+CEO_WHATS+'?text='+encodeURIComponent(txt);
-  var w=window.open(url,'_blank'); if(!w) location.href=url;
+  repCopiarTexto(txt,'vnd-msg-'+empId);
   var b=el('rpu-wa-'+empId); if(b) b.classList.remove('rpu-pulse');
 }
 
@@ -4358,7 +4367,7 @@ function vndCardRep(emp,rep,ult,envio){
           '<div><label>Prazo</label><input type="date" id="vnd-prazo-'+emp.id+'"'+dis+'></div>'+
           '<div><label>Impacto esperado (R$)</label><input type="text" inputmode="decimal" id="vnd-imp-'+emp.id+'" placeholder="0,00"'+dis+'></div>'+
         '</div>'+(envio?'':'<span id="vnd-msg-'+emp.id+'" class="rep-msg"></span>')+'</div>')+
-      (envio?'<div class="rpu-foot"><button class="btn-save rpu-save" onclick="qfSalvarEnvio(\''+emp.id+'\')">💾 Salvar venda e plano</button><button class="btn-save rpu-wa" id="rpu-wa-'+emp.id+'" onclick="qfEnviarWhats(\''+emp.id+'\')" disabled>📲 Enviar '+esc(emp.nome)+' ao '+CEO_NOME+'</button><span id="vnd-msg-'+emp.id+'" class="rep-msg"></span></div><div class="rpu-nota">Você envia a venda da '+esc(emp.nome)+' (etapas 1 a 3). O report de 4 linhas é enviado pelo próprio responsável.</div>':'')+
+      (envio?'<div class="rpu-foot"><button class="btn-save rpu-save" onclick="qfSalvarEnvio(\''+emp.id+'\')">💾 Salvar venda e plano</button><button class="btn-save rpu-wa" id="rpu-wa-'+emp.id+'" onclick="qfEnviarWhats(\''+emp.id+'\')" disabled>📋 Copiar e enviar</button><span id="vnd-msg-'+emp.id+'" class="rep-msg"></span></div><div class="rpu-nota">Você envia a venda da '+esc(emp.nome)+' (etapas 1 a 3). O report de 4 linhas é enviado pelo próprio responsável.</div>':'')+
       (!envio&&emp.envioPor&&rep&&emp.envioPor!==rep.id?'<div class="rpu-nota rpu-aviso">ℹ️ Você lança a venda da '+esc(emp.nome)+'. O plano para chegar na meta e o envio da venda ao '+CEO_NOME+' ficam com '+esc(((findPessoa(emp.envioPor)||findLider(emp.envioPor)||{}).nome)||'Rodrigo')+'. Seu envio leva só o report de 4 linhas.</div>':'')+
       (ult?(emp.soVendas?'<input type="hidden" id="rep-'+rep.id+'-data" value="'+iso0+'"><span id="rep-'+rep.id+'-status" style="display:none"></span>'+repRodapeHTML(rep):kdTem(rep.id)?
         '<input type="hidden" id="rep-'+rep.id+'-data" value="'+iso0+'">'+kdCartaoHTML(rep.id,(vndSemPlano(emp,rep,envio)?'3':'4'))+
@@ -7692,8 +7701,8 @@ function kdSalvarForm(gid){
   Promise.all(env).then(function(res){
     var falha=res.filter(function(x){ return x&&x.ok===false&&!x.enfileirado; })[0], fila=res.some(function(x){ return x&&x.enfileirado; });
     if(falha) msg('✗ Não foi salvo na base de dados — '+(falha.erro||'erro')+'. Ficou só neste aparelho; clique em Salvar novamente.','#e63329');
-    else if(fila) msg('⏳ Sem conexão — salvo neste aparelho e na fila. Já pode enviar ao '+CEO_NOME+'.','#ffaa2b');
-    else msg('✓ Salvo às '+agoraHora()+'. Agora envie ao '+CEO_NOME+'.','var(--ok)');
+    else if(fila) msg('⏳ Sem conexão — salvo neste aparelho e na fila. Já pode copiar e enviar no seu grupo.','#ffaa2b');
+    else msg('✓ Salvo às '+agoraHora()+'. Agora clique em Copiar e enviar e cole no seu grupo.','var(--ok)');
     atualizarStatusInline(gid,iso); var hs=el('hero-status-'+gid); if(hs&&iso===ontem()) hs.innerHTML=statusInlineHTML(true);
     repWhatsEstado(gid); var b=el('rpu-wa-'+gid); if(b&&!b.disabled) b.classList.add('rpu-pulse');
   });
