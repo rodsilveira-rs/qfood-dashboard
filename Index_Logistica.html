@@ -1205,6 +1205,7 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
       <button class="sup-pill active" data-sup-panel="visitas" onclick="supTrocarPainel('visitas',event)">📸 Visitas Promotoras</button>
       <button class="sup-pill"        data-sup-panel="validades" onclick="supTrocarPainel('validades',event)">📅 Validades</button>
       <button class="sup-pill"        data-sup-panel="entregas" onclick="supTrocarPainel('entregas',event)">🚚 Agendamento Entregas</button>
+      <button class="sup-pill"        data-sup-panel="supervisao" onclick="supTrocarPainel('supervisao',event)">🧭 Supervisão de Varejo</button>
     </div>
 
     <!-- ═══════════ PAINEL 1: VISITAS PROMOTORAS ═══════════ -->
@@ -1258,6 +1259,42 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
           <tbody></tbody>
         </table>
       </div>
+    </div>
+
+    <!-- ═══════════ PAINEL 4: SUPERVISÃO DE VAREJO (sv) ═══════════ -->
+    <div id="sup-panel-supervisao" class="sup-panel" style="display:none">
+      <div class="sec">Supervisão de varejo · histórico de devoluções</div>
+      <div class="sv-tabs" role="tablist">
+        <button class="sv-tab on" data-sv="lojas" onclick="svMostrarTela('lojas')">🏬 Lojas</button>
+        <button class="sv-tab" data-sv="radar" onclick="svMostrarTela('radar')">🎯 Radar de produtos</button>
+        <button class="sv-tab" data-sv="conc" onclick="svMostrarTela('conc')">🔗 Conciliação <span class="sv-badge sv-b-warn" id="sv-conc-badge">…</span></button>
+        <span style="flex:1"></span>
+        <button class="sv-tab" onclick="SV_STATE.radar.dados=null;SV_STATE.conc.dados=null;svRefresh()" title="Recarregar do servidor">🔄</button>
+      </div>
+      <div id="sv-tela-lojas">
+        <div class="sv-kpis" id="sv-kpis"></div>
+        <div class="sv-filters">
+          <select id="sv-f-cidade" aria-label="Cidade"></select>
+          <select id="sv-f-rede" aria-label="Rede"></select>
+          <select id="sv-f-setor" aria-label="Setor"></select>
+          <select id="sv-f-sit" aria-label="Situação">
+            <option value="">Ativas e pausadas</option><option value="ativa">Só ativas</option><option value="pausada">Só pausadas</option><option value="inativa">Só inativas</option>
+          </select>
+          <select id="sv-f-ordem" aria-label="Ordenar">
+            <option value="prio">Ordem: prioridade sugerida</option><option value="total">Ordem: devolução histórica</option><option value="recente">Ordem: últimos 3 meses fechados</option>
+            <option value="freq">Ordem: frequência</option><option value="qtde">Ordem: quantidade</option><option value="nome">Ordem: nome</option>
+          </select>
+          <input type="search" id="sv-f-busca" placeholder="Buscar loja, ID ou bairro">
+          <label class="sv-chk"><input type="checkbox" id="sv-f-inativas"> Exibir inativas</label>
+        </div>
+        <div class="sv-meta" id="sv-lojas-meta"></div>
+        <div id="sv-lojas-list"></div>
+        <div class="sv-sel-bar" id="sv-sel-bar"></div>
+      </div>
+      <div id="sv-tela-radar" style="display:none"></div>
+      <div id="sv-tela-conc" style="display:none"></div>
+      <div class="sv-modal" id="sv-modal" onclick="if(event.target===this)svFecharModal()"></div>
+      <div class="sv-toast" id="sv-toast" role="status"></div>
     </div>
 
     <!-- ═══════════ PAINEL 3: AGENDAMENTO ENTREGAS ═══════════ -->
@@ -2962,6 +2999,7 @@ function supTrocarPainel(nome, ev){
   if (nome === 'visitas')   supCarregarVisitas();
   if (nome === 'validades') supCarregarValidades();
   if (nome === 'entregas')  supCarregarEntregas();
+  if (nome === 'supervisao' && typeof svInit === 'function') svInit();
 }
 
 // Chamada pelo logShowTab quando o usuário entra na aba Supermercados
@@ -6499,6 +6537,500 @@ async function devPdfDownload(){
   try{var bytes=await devPdfBuild(c,rows,devPdfActions()),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),link=document.createElement('a');var group=(c.group||'Todas_Redes').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,70);link.href=url;link.download='Devolucoes_'+group+'_'+c.from+'_a_'+c.to+'.pdf';document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url);},60000);}
   catch(e){console.error('Erro ao gerar PDF de Devoluções',e);error.textContent='Não foi possível gerar o PDF. Confira os campos e tente novamente.';}
   finally{button.textContent='Baixar PDF';devPdfRefresh(false);}
+}
+</script>
+
+<!-- ════════════════════════════════════════════════════════════════════
+     SUPERVISÃO DE VAREJO (Etapa 1) — prefixo sv · backend ?modulo=supervisao
+     ════════════════════════════════════════════════════════════════════ -->
+<style id="sv-style">
+#sup-panel-supervisao{--svc:var(--v2-card,#1F2635);--svp:var(--v2-panel,#161B26);--svb:var(--v2-border2,rgba(255,255,255,.10));--svt:var(--v2-text,#E8ECF3);--svm:var(--v2-mu,#8B95A8);--svg:var(--v2-green,#10B981);--svo:var(--v2-orange,#F59E0B);--svr:var(--v2-red,#EF4444);--svbl:var(--v2-blue,#3B82F6);color:var(--svt)}
+.sv-tabs{display:flex;gap:6px;margin:0 0 14px;border-bottom:1px solid var(--svb);overflow-x:auto}
+.sv-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--svm);padding:10px 14px;font:600 .85rem var(--v2-font,inherit);cursor:pointer;white-space:nowrap;min-height:44px}
+.sv-tab.on{color:var(--svt);border-bottom-color:var(--svg)}
+.sv-tab .sv-badge{margin-left:6px}
+.sv-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.7rem;font-weight:700;background:rgba(255,255,255,.08);color:var(--svm)}
+.sv-b-ok{background:rgba(16,185,129,.14);color:var(--svg)}.sv-b-warn{background:rgba(245,158,11,.14);color:var(--svo)}.sv-b-bad{background:rgba(239,68,68,.14);color:var(--svr)}.sv-b-blue{background:rgba(59,130,246,.14);color:var(--svbl)}
+.sv-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.sv-kpi{background:var(--svc);border:1px solid var(--svb);border-radius:12px;padding:14px 16px;min-width:0}
+.sv-kpi .l{font-size:.7rem;color:var(--svm);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.sv-kpi .v{font-size:1.35rem;font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-kpi .s{font-size:.74rem;color:var(--svm);margin-top:2px}
+.sv-kpi.sv-click{cursor:pointer}.sv-kpi.sv-click:hover{border-color:var(--svo)}
+.sv-gauge{display:flex;align-items:center;gap:12px}
+.sv-gauge svg{flex:0 0 auto}
+.sv-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.sv-filters select,.sv-filters input[type=search],.sv-in{background:var(--svp);color:var(--svt);border:1px solid var(--svb);border-radius:8px;padding:9px 10px;font-size:.84rem;min-height:40px}
+.sv-filters input[type=search]{min-width:200px;flex:1}
+.sv-chk{display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--svm);cursor:pointer;min-height:40px}
+.sv-btn{background:var(--svc);color:var(--svt);border:1px solid var(--svb);border-radius:8px;padding:9px 14px;font:600 .82rem var(--v2-font,inherit);cursor:pointer;min-height:40px}
+.sv-btn:hover{border-color:var(--svm)}.sv-btn:disabled{opacity:.5;cursor:default}
+.sv-btn-pri{background:var(--svg);border-color:var(--svg);color:#062b1e}
+.sv-btn-sm{padding:6px 10px;min-height:36px;font-size:.78rem}
+.sv-meta{font-size:.76rem;color:var(--svm);margin:6px 0 10px}
+.sv-note{font-size:.78rem;color:var(--svm);background:rgba(59,130,246,.07);border:1px solid rgba(59,130,246,.18);border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.sv-sel-bar{position:sticky;bottom:0;background:var(--svp);border:1px solid var(--svb);border-radius:10px;padding:10px 14px;display:none;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;z-index:5}
+.sv-sel-bar.on{display:flex}
+.sv-list{display:flex;flex-direction:column;gap:6px}
+.sv-row{display:grid;grid-template-columns:28px 34px minmax(200px,2.4fr) 1fr 1fr .8fr .8fr .8fr .9fr 1fr;gap:10px;align-items:center;background:var(--svc);border:1px solid var(--svb);border-radius:10px;padding:10px 12px}
+.sv-row.sv-head{background:none;border:0;padding:4px 12px;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--svm);font-weight:700}
+.sv-row.sv-off{opacity:.62}
+.sv-row .sv-n{font-weight:700;color:var(--svm);font-size:.8rem}
+.sv-nome{font-weight:600;font-size:.88rem;line-height:1.25}
+.sv-sub{font-size:.72rem;color:var(--svm);margin-top:2px;line-height:1.3}
+.sv-num{font-variant-numeric:tabular-nums;font-size:.85rem;text-align:right}
+.sv-num .sv-sub{text-align:right}
+.sv-lbl-m{display:none}
+.sv-acts{display:flex;gap:6px;justify-content:flex-start;flex-wrap:wrap}
+.sv-acts-d{margin-top:6px;flex-wrap:nowrap}.sv-acts-d .sv-btn{padding:4px 9px;min-height:30px;font-size:.74rem}.sv-acts-m{display:none}
+.sv-score{display:inline-flex;align-items:center;gap:6px;cursor:help}
+.sv-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;width:54px}
+.sv-bar i{display:block;height:100%;background:var(--svo)}
+.sv-empty{padding:30px;text-align:center;color:var(--svm);font-size:.88rem}
+.sv-loading{padding:24px;text-align:center;color:var(--svm)}
+.sv-err{padding:14px;border-radius:10px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);color:#fecaca;font-size:.85rem;margin-bottom:12px}
+.sv-head-loja{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;background:var(--svc);border:1px solid var(--svb);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.sv-head-loja h3{margin:0;font-size:1.05rem}
+.sv-seg{display:inline-flex;border:1px solid var(--svb);border-radius:8px;overflow:hidden}
+.sv-seg button{background:none;border:0;color:var(--svm);padding:8px 12px;font-size:.8rem;cursor:pointer;min-height:38px}
+.sv-seg button.on{background:rgba(255,255,255,.08);color:var(--svt);font-weight:700}
+.sv-prod{display:grid;grid-template-columns:30px minmax(220px,2.6fr) .9fr .7fr .7fr .7fr .8fr .9fr;gap:10px;align-items:center;background:var(--svc);border:1px solid var(--svb);border-radius:10px;padding:10px 12px}
+.sv-prod.sv-head{background:none;border:0;padding:4px 12px;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--svm);font-weight:700}
+.sv-abc{display:inline-block;width:20px;height:20px;border-radius:5px;text-align:center;line-height:20px;font-size:.7rem;font-weight:800}
+.sv-abc-A{background:rgba(239,68,68,.18);color:var(--svr)}.sv-abc-B{background:rgba(245,158,11,.18);color:var(--svo)}.sv-abc-C{background:rgba(255,255,255,.08);color:var(--svm)}
+.sv-conc{display:grid;grid-template-columns:minmax(220px,1.6fr) .8fr 2.4fr;gap:12px;align-items:center;background:var(--svc);border:1px solid var(--svb);border-radius:10px;padding:12px}
+.sv-conc .sv-sugs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sv-conc select{max-width:260px}
+.sv-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px}
+.sv-modal.on{display:flex}
+.sv-modal-box{background:var(--svp);border:1px solid var(--svb);border-radius:14px;padding:20px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+.sv-modal-box h4{margin:0 0 4px;font-size:1rem}
+.sv-field{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:.78rem;color:var(--svm)}
+.sv-field select,.sv-field input,.sv-field textarea{background:var(--svc);color:var(--svt);border:1px solid var(--svb);border-radius:8px;padding:10px;font-size:.9rem;min-height:44px;font-family:inherit}
+.sv-modal-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.sv-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;border:1px solid var(--svb);color:#fff;padding:10px 16px;border-radius:10px;font-size:.85rem;z-index:10000;display:none;max-width:90vw}
+.sv-toast.on{display:block}
+@media (max-width:900px){
+  .sv-kpis{grid-template-columns:repeat(2,1fr)}
+  .sv-row,.sv-prod,.sv-conc{grid-template-columns:1fr 1fr;gap:6px 12px}
+  .sv-row.sv-head,.sv-prod.sv-head{display:none}
+  .sv-row>.sv-c-chk{display:none}
+  .sv-row>.sv-c-n{display:none}
+  .sv-row>.sv-c-nome,.sv-prod>.sv-c-nome,.sv-conc>.sv-c-nome{grid-column:1/-1}
+  .sv-prod>.sv-c-n{display:none}
+  .sv-num,.sv-num .sv-sub{text-align:left}
+  .sv-lbl-m{display:block;font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--svm);font-weight:700}
+  .sv-acts-d{display:none}.sv-acts-m{display:flex;grid-column:1/-1;justify-content:stretch}
+  .sv-acts .sv-btn{flex:1;min-height:44px}
+  .sv-conc>*{grid-column:1/-1}
+  .sv-filters select,.sv-filters input[type=search]{flex:1 1 45%;min-height:44px}
+}
+</style>
+
+<script>
+// ════════════════════════════════════════════════════════════════════
+// SUPERVISÃO DE VAREJO — estado e utilitários
+// ════════════════════════════════════════════════════════════════════
+var SV_STATE = {
+  iniciado: false, tela: 'lojas', carregando: false,
+  dados: null, erro: '', selecionadas: {},
+  radar: { lojaId: null, meses: 0, aba: 'recomendados', ordem: 'valor', completo: false, industria: '', dados: null, erro: '' },
+  conc: { dados: null, erro: '' }
+};
+var SV_MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+function svEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function svNorm(s){ return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim(); }
+function svBRL(v){ return 'R$ ' + (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function svBRL0(v){ return 'R$ ' + Math.round(Number(v)||0).toLocaleString('pt-BR'); }
+function svPct(v){ return v == null ? '<span title="Denominador zero">sem base</span>' : (Number(v)).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}) + '%'; }
+function svNumBR(v){ return (Number(v)||0).toLocaleString('pt-BR',{maximumFractionDigits:2}); }
+function svMes(k){ if(!k) return '—'; var p = String(k).split('-'); return SV_MES[parseInt(p[1],10)-1] + '/' + p[0].slice(2); }
+function svDataBR(iso){ if(!iso) return ''; var p = String(iso).slice(0,10).split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : iso; }
+function svEmail(){ var u = window.CURRENT_USER || {}; if(!u.email){ try{ u = JSON.parse(localStorage.getItem('qfood_session')||'{}'); }catch(e){} } return String(u.email||'').toLowerCase(); }
+function svToast(msg){ var t = document.getElementById('sv-toast'); if(!t) return; t.textContent = msg; t.classList.add('on'); clearTimeout(svToast._t); svToast._t = setTimeout(function(){ t.classList.remove('on'); }, 3500); }
+
+function svGet(action, params){
+  var qs = '?modulo=supervisao&action=' + encodeURIComponent(action) + '&email=' + encodeURIComponent(svEmail());
+  Object.keys(params||{}).forEach(function(k){ qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); });
+  return fetch(SUP_BACKEND_URL + qs + '&_ts=' + Date.now()).then(function(r){ return r.json(); }).then(function(j){
+    if(!j.ok){ var e = new Error(j.erro || j.error || 'Erro no servidor'); e.resp = j; throw e; }
+    return j.dados;
+  });
+}
+function svPost(action, payload){
+  payload = payload || {}; payload.usuario = svEmail();
+  var body = new URLSearchParams(); body.append('action', action); body.append('payload', JSON.stringify(payload));
+  return fetch(SUP_BACKEND_URL + '?modulo=supervisao&action=' + encodeURIComponent(action), {
+    method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: body.toString()
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if(!j.ok){ var e = new Error(j.erro || j.error || 'Erro no servidor'); e.resp = j; throw e; }
+    return j.dados;
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════
+// ENTRADA (chamada pelo supTrocarPainel)
+// ════════════════════════════════════════════════════════════════════
+function svInit(){
+  if(!SV_STATE.iniciado){
+    SV_STATE.iniciado = true;
+    ['sv-f-cidade','sv-f-rede','sv-f-setor','sv-f-sit','sv-f-ordem'].forEach(function(id){
+      var el = document.getElementById(id); if(el) el.addEventListener('change', svRenderLojas);
+    });
+    var b = document.getElementById('sv-f-busca'); if(b) b.addEventListener('input', svRenderLojas);
+    var ina = document.getElementById('sv-f-inativas'); if(ina) ina.addEventListener('change', svRenderLojas);
+  }
+  if(!SV_STATE.dados && !SV_STATE.carregando) svRefresh();
+  else svMostrarTela(SV_STATE.tela);
+}
+function svRefresh(){
+  SV_STATE.carregando = true; SV_STATE.erro = '';
+  var box = document.getElementById('sv-lojas-list');
+  if(box) box.innerHTML = '<div class="sv-loading">Carregando lojas e histórico de devoluções…</div>';
+  return svGet('listStores').then(function(d){
+    SV_STATE.dados = d; SV_STATE.carregando = false;
+    svMontarFiltros(); svMostrarTela(SV_STATE.tela);
+  }).catch(function(e){
+    SV_STATE.carregando = false; SV_STATE.erro = e.message;
+    if(box) box.innerHTML = '<div class="sv-err">Não foi possível carregar: ' + svEsc(e.message) + '<br><button class="sv-btn sv-btn-sm" style="margin-top:8px" onclick="svRefresh()">Tentar de novo</button></div>';
+  });
+}
+function svMostrarTela(tela){
+  SV_STATE.tela = tela;
+  document.querySelectorAll('#sup-panel-supervisao .sv-tab').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-sv')===tela); });
+  ['lojas','radar','conc'].forEach(function(t){ var el = document.getElementById('sv-tela-'+t); if(el) el.style.display = t===tela ? 'block':'none'; });
+  if(tela==='lojas') svRenderLojas();
+  if(tela==='radar') svRenderRadar();
+  if(tela==='conc') svCarregarConc();
+}
+
+// ════════════════════════════════════════════════════════════════════
+// LOJAS — filtros, prioridade, lista
+// ════════════════════════════════════════════════════════════════════
+function svMontarFiltros(){
+  var d = SV_STATE.dados; if(!d) return;
+  var cfg = d.config || {};
+  var opt = function(v, t, sel){ return '<option value="'+svEsc(v)+'"'+(sel?' selected':'')+'>'+svEsc(t)+'</option>'; };
+  var uniq = function(f){ var m = {}; d.lojas.forEach(function(l){ var v = f(l); if(v) m[v]=1; }); return Object.keys(m).sort(); };
+  var cidPad = (cfg.cidades_padrao||[]).map(svNorm);
+  var cid = document.getElementById('sv-f-cidade');
+  cid.innerHTML = opt('__padrao', 'Padrão: ' + (cfg.cidades_padrao||[]).join(' + '), true) + opt('', 'Todas as cidades') +
+    uniq(function(l){ return l.cidade; }).map(function(c){ return opt(c, c); }).join('');
+  if(!cidPad.length) cid.value = '';
+  document.getElementById('sv-f-rede').innerHTML = opt('', 'Todas as redes') + opt('__indep','Independentes') +
+    uniq(function(l){ return l.rede; }).map(function(r){ return opt(r, r.replace(/^GRUPO /,'')); }).join('');
+  var setPad = (cfg.setores_padrao||[]);
+  document.getElementById('sv-f-setor').innerHTML = opt('', 'Todos os setores') +
+    uniq(function(l){ return l.setor; }).map(function(s){ return opt(s, s, setPad.length===1 && setPad[0].toUpperCase()===s); }).join('');
+  var M = d.mesesRecentes || [];
+  var rec = M.length ? svMes(M[0]) + '–' + svMes(M[M.length-1]) : 'sem meses fechados';
+  document.querySelectorAll('.sv-lbl-rec').forEach(function(el){ el.textContent = rec; });
+  var nc = document.getElementById('sv-conc-badge');
+  if(nc) nc.textContent = d.totais.nomesNaoConciliados || '0';
+}
+function svFiltradas(ignorarSituacao){
+  var d = SV_STATE.dados; if(!d) return [];
+  var cfg = d.config || {};
+  var vc = document.getElementById('sv-f-cidade').value, vr = document.getElementById('sv-f-rede').value,
+      vs = document.getElementById('sv-f-setor').value, vsit = document.getElementById('sv-f-sit').value,
+      inativas = document.getElementById('sv-f-inativas').checked, q = svNorm(document.getElementById('sv-f-busca').value);
+  var cidPad = {}; (cfg.cidades_padrao||[]).forEach(function(c){ cidPad[svNorm(c)] = 1; });
+  return d.lojas.filter(function(l){
+    if(vc === '__padrao'){ if(!cidPad[l.cidadeKey]) return false; } else if(vc && l.cidade !== vc) return false;
+    if(vr === '__indep'){ if(l.rede) return false; } else if(vr && l.rede !== vr) return false;
+    if(vs && l.setor !== vs) return false;
+    if(!ignorarSituacao){
+      if(vsit && l.situacao !== vsit) return false;
+      if(!vsit && !inativas && l.situacao === 'inativa') return false;
+    }
+    if(q && svNorm(l.fantasia + ' ' + l.id + ' ' + l.bairro + ' ' + l.nome).indexOf(q) < 0) return false;
+    return true;
+  });
+}
+/** Percentil 0–100 de v entre vals (empates no meio). */
+function svPercentil(vals, v){
+  if(vals.length <= 1) return v > 0 ? 100 : 0;
+  var menor = 0, igual = 0;
+  vals.forEach(function(x){ if(x < v) menor++; else if(x === v) igual++; });
+  return Math.round(((menor + (igual-1)/2) / (vals.length-1)) * 100);
+}
+/** Prioridade sugerida, normalizada na região filtrada. Sem visitas ainda → redistribui o peso do atraso. */
+function svPrioridade(lojas, pesos){
+  pesos = pesos || {valorRecente:40, valorHistorico:25, frequencia:20, atrasoVisita:15};
+  var temVisita = lojas.some(function(l){ return l.ultimaVisita; });
+  var comp = [
+    {k:'valorRecente', f:function(l){ return l.recente; }, nome:'valor recente'},
+    {k:'valorHistorico', f:function(l){ return l.total; }, nome:'valor histórico'},
+    {k:'frequencia', f:function(l){ return l.frequencia||0; }, nome:'frequência'}
+  ];
+  if(temVisita) comp.push({k:'atrasoVisita', f:function(l){ return l.diasSemVisita||0; }, nome:'atraso de visita'});
+  var soma = comp.reduce(function(s,c){ return s + (Number(pesos[c.k])||0); }, 0) || 1;
+  var cols = comp.map(function(c){ return lojas.map(c.f); });
+  lojas.forEach(function(l){
+    var score = 0, partes = [];
+    comp.forEach(function(c, i){
+      var p = svPercentil(cols[i], c.f(l)), w = (Number(pesos[c.k])||0) / soma * 100;
+      score += p * w / 100;
+      partes.push(c.nome + ': ' + p + ' × ' + w.toFixed(0) + '%');
+    });
+    l._prio = Math.round(score);
+    l._prioTxt = partes.join(' · ') + (temVisita ? '' : ' · sem dados de visita (peso redistribuído)');
+  });
+  return lojas;
+}
+function svSitBadge(l){
+  if(l.situacao === 'ativa') return '<span class="sv-badge sv-b-ok">Ativa</span>' + (l.pausaExpirada ? ' <span class="sv-badge" title="Pausa vencida em '+svDataBR(l.pausadaAte)+'">pausa vencida</span>' : '');
+  if(l.situacao === 'pausada') return '<span class="sv-badge sv-b-warn" title="'+svEsc(l.motivo + (l.obs?' — '+l.obs:''))+'">Pausada' + (l.pausadaAte ? ' até ' + svDataBR(l.pausadaAte) : '') + '</span>';
+  return '<span class="sv-badge sv-b-bad" title="'+svEsc(l.motivo + (l.obs?' — '+l.obs:''))+'">Inativa</span><div class="sv-sub">'+svEsc(l.motivo||'')+(l.situacaoPadrao?' (padrão)':'')+'</div>';
+}
+function svGaugeSVG(pct){
+  var p = Math.max(0, Math.min(100, pct||0)), r = 30, cx = 36, cy = 36, a = Math.PI * (1 - p/100);
+  var x = cx + r*Math.cos(a), y = cy - r*Math.sin(a);
+  var cor = p >= 70 ? 'var(--svg)' : (p >= 40 ? 'var(--svo)' : 'var(--svr)');
+  return '<svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true"><path d="M6 36 A30 30 0 0 1 66 36" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="7" stroke-linecap="round"/>' +
+    (p > 0 ? '<path d="M6 36 A30 30 0 0 1 '+x.toFixed(2)+' '+y.toFixed(2)+'" fill="none" stroke="'+cor+'" stroke-width="7" stroke-linecap="round"/>' : '') + '</svg>';
+}
+function svRenderLojas(){
+  var d = SV_STATE.dados, box = document.getElementById('sv-lojas-list');
+  if(!box) return;
+  if(!d){ if(!SV_STATE.erro && !SV_STATE.carregando) svRefresh(); return; }
+  var regiao = svFiltradas(true);          // denominador: região filtrada, inclusive inativas
+  var lista = svFiltradas(false);
+  svPrioridade(lista, (d.config||{}).pesos);
+  var ord = document.getElementById('sv-f-ordem').value;
+  var fns = {
+    prio: function(a,b){ return b._prio - a._prio || b.total - a.total; },
+    total: function(a,b){ return b.total - a.total; },
+    recente: function(a,b){ return b.recente - a.recente || b.total - a.total; },
+    freq: function(a,b){ return (b.frequencia||0) - (a.frequencia||0) || b.total - a.total; },
+    qtde: function(a,b){ return b.qtde - a.qtde; },
+    nome: function(a,b){ return a.fantasia.localeCompare(b.fantasia); }
+  };
+  lista.sort(fns[ord] || fns.prio);
+
+  // KPIs
+  var totReg = regiao.reduce(function(s,l){ return s + l.total; }, 0);
+  var recReg = regiao.reduce(function(s,l){ return s + l.recente; }, 0);
+  var ativas = regiao.filter(function(l){ return l.situacao === 'ativa'; });
+  var totAt = ativas.reduce(function(s,l){ return s + l.total; }, 0);
+  var cob = totReg > 0 ? totAt / totReg * 100 : null;
+  var T = d.totais;
+  document.getElementById('sv-kpis').innerHTML =
+    '<div class="sv-kpi"><div class="l">Lojas na região</div><div class="v">' + ativas.length + ' <span style="font-size:.85rem;color:var(--svm)">ativas de ' + regiao.length + '</span></div><div class="s">' + regiao.filter(function(l){return l.total===0;}).length + ' sem devolução no histórico</div></div>' +
+    '<div class="sv-kpi"><div class="l">Histórico de devoluções</div><div class="v">' + svBRL0(totReg) + '</div><div class="s">' + svMes((d.mesesBase||[])[0]) + ' a ' + svMes((d.mesesBase||[]).slice(-1)[0]) + ' · últimos 3 meses ' + svBRL0(recReg) + '</div></div>' +
+    '<div class="sv-kpi"><div class="l">Cobertura das lojas ativas</div><div class="sv-gauge">' + svGaugeSVG(cob) + '<div><div class="v">' + (cob==null?'sem base':cob.toFixed(0)+'%') + '</div><div class="s">do histórico da região</div></div></div></div>' +
+    '<div class="sv-kpi sv-click" onclick="svMostrarTela(\'conc\')" title="Abrir conciliação"><div class="l">Não conciliado</div><div class="v" style="color:' + (T.naoConciliado>0?'var(--svo)':'var(--svg)') + '">' + svBRL0(T.naoConciliado) + '</div><div class="s">' + T.nomesNaoConciliados + ' nomes sem loja · ' + (T.geral>0?(T.naoConciliado/T.geral*100).toFixed(1):'0') + '% do total geral</div></div>';
+  document.getElementById('sv-lojas-meta').innerHTML = lista.length + ' lojas na lista · total geral da base ' + svBRL(T.geral) + ' (' + T.linhas + ' linhas) = conciliado ' + svBRL(T.conciliado) + ' + não conciliado ' + svBRL(T.naoConciliado) + ' + não supermercado ' + svBRL(T.naoSupermercado);
+
+  if(!lista.length){ box.innerHTML = '<div class="sv-empty">Nenhuma loja com esses filtros.</div>'; svAtualizarSelecao(regiao); return; }
+  var pode = d.podeEditar;
+  var html = '<div class="sv-row sv-head"><div></div><div>#</div><div>Loja</div><div class="sv-num">Histórico</div><div class="sv-num">Últ. 3 meses</div><div class="sv-num">Peso cidade</div><div class="sv-num">Peso rede</div><div class="sv-num">Meses c/ dev.</div><div>Prioridade</div><div>Situação</div></div>';
+  lista.forEach(function(l, i){
+    var sel = !!SV_STATE.selecionadas[l.id];
+    var acts = '<button class="sv-btn sv-btn-sm" onclick="svAbrirRadar(\'' + svEsc(l.id) + '\')">🎯 Radar de produtos</button>' +
+      (pode ? '<button class="sv-btn sv-btn-sm" onclick="svAbrirSituacao(\'' + svEsc(l.id) + '\')">Alterar situação</button>' : '');
+    html += '<div class="sv-row' + (l.situacao!=='ativa'?' sv-off':'') + '">' +
+      '<div class="sv-c-chk"><input type="checkbox" aria-label="Selecionar ' + svEsc(l.fantasia) + '" ' + (sel?'checked':'') + ' onchange="svSelecionar(\'' + svEsc(l.id) + '\', this.checked)"></div>' +
+      '<div class="sv-n sv-c-n">' + (i+1) + '</div>' +
+      '<div class="sv-c-nome"><div class="sv-nome">' + svEsc(l.fantasia) + '</div><div class="sv-sub">ID ' + svEsc(l.id) + ' · ' + svEsc(l.rede ? l.rede.replace(/^GRUPO /,'') : 'independente') + ' · ' + svEsc(l.endereco) + ' · ' + svEsc(l.bairro) + ' · ' + svEsc(l.cidade) + '</div><div class="sv-acts sv-acts-d">' + acts + '</div></div>' +
+      '<div class="sv-num"><span class="sv-lbl-m">Histórico</span>' + svBRL(l.total) + '<div class="sv-sub">' + (l.ultimoMes ? 'última ' + svMes(l.ultimoMes) : 'sem devolução') + '</div></div>' +
+      '<div class="sv-num"><span class="sv-lbl-m">Últ. 3 meses</span>' + svBRL(l.recente) + '</div>' +
+      '<div class="sv-num" title="Loja ÷ ' + svBRL(l.totalCidade) + ' da cidade"><span class="sv-lbl-m">Peso cidade</span>' + svPct(l.pesoCidade) + '</div>' +
+      '<div class="sv-num" title="Loja ÷ ' + svBRL(l.totalRede) + ' da rede"><span class="sv-lbl-m">Peso rede</span>' + (l.rede ? svPct(l.pesoRede) : '<span class="sv-sub">indep.</span>') + '</div>' +
+      '<div class="sv-num"><span class="sv-lbl-m">Meses c/ dev.</span>' + l.mesesComDevolucao + '<div class="sv-sub">de ' + (d.mesesBase||[]).length + '</div></div>' +
+      '<div><span class="sv-lbl-m">Prioridade</span><span class="sv-score" title="' + svEsc(l._prioTxt) + '"><b>' + l._prio + '</b><span class="sv-bar"><i style="width:' + l._prio + '%"></i></span></span>' + (l.total===0?'<div class="sv-sub">sem histórico ≠ sem risco</div>':'') + '</div>' +
+      '<div><span class="sv-lbl-m">Situação</span>' + svSitBadge(l) + '</div>' +
+      '<div class="sv-acts sv-acts-m">' + acts + '</div>' +
+    '</div>';
+  });
+  box.innerHTML = '<div class="sv-list">' + html + '</div>';
+  svAtualizarSelecao(regiao);
+}
+function svSelecionar(id, on){ if(on) SV_STATE.selecionadas[id] = 1; else delete SV_STATE.selecionadas[id]; svAtualizarSelecao(svFiltradas(true)); }
+function svLimparSelecao(){ SV_STATE.selecionadas = {}; svRenderLojas(); }
+function svAtualizarSelecao(regiao){
+  var bar = document.getElementById('sv-sel-bar'); if(!bar || !SV_STATE.dados) return;
+  var ids = Object.keys(SV_STATE.selecionadas);
+  if(!ids.length){ bar.classList.remove('on'); return; }
+  var porId = {}; SV_STATE.dados.lojas.forEach(function(l){ porId[l.id] = l; });
+  var soma = ids.reduce(function(s,id){ return s + (porId[id] ? porId[id].total : 0); }, 0);
+  var den = regiao.reduce(function(s,l){ return s + l.total; }, 0);
+  var dentro = ids.filter(function(id){ return regiao.some(function(l){ return l.id === id; }); }).length;
+  bar.innerHTML = '<b>' + ids.length + ' selecionada' + (ids.length>1?'s':'') + '</b><span>' + svBRL(soma) + ' de histórico</span><span>Peso da seleção: <b>' + (den>0 ? (ids.reduce(function(s,id){ return s + (regiao.some(function(l){return l.id===id;}) ? porId[id].total : 0); },0)/den*100).toFixed(1)+'%' : 'sem base') + '</b> da região filtrada' + (dentro<ids.length ? ' <span class="sv-sub">(' + (ids.length-dentro) + ' fora do filtro)</span>':'') + '</span>' +
+    '<span style="flex:1"></span><button class="sv-btn sv-btn-sm" onclick="svLimparSelecao()">Limpar seleção</button>';
+  bar.classList.add('on');
+}
+
+// ════════════════════════════════════════════════════════════════════
+// SITUAÇÃO DA LOJA (só gestão — servidor confere)
+// ════════════════════════════════════════════════════════════════════
+function svAbrirSituacao(id){
+  var l = (SV_STATE.dados.lojas||[]).filter(function(x){ return x.id === id; })[0]; if(!l) return;
+  var motivos = (SV_STATE.dados.config||{}).motivos || ['loja fechada','sem mix','regularizada','atendimento suspenso','rota de viagem','outro'];
+  var m = document.getElementById('sv-modal');
+  m.innerHTML = '<div class="sv-modal-box" role="dialog" aria-modal="true" aria-labelledby="sv-m-tit">' +
+    '<h4 id="sv-m-tit">Situação para visitas</h4><div class="sv-sub">' + svEsc(l.fantasia) + ' · ID ' + svEsc(l.id) + '</div>' +
+    '<div class="sv-sub" style="margin-top:6px">Atual: ' + svSitBadge(l) + (l.atualizadoPor ? ' · por ' + svEsc(l.atualizadoPor) + ' em ' + svDataBR(l.atualizadoEm) : '') + '</div>' +
+    '<label class="sv-field">Nova situação<select id="sv-m-sit"><option value="ativa">Ativa — entra nas visitas</option><option value="pausada">Pausada temporariamente</option><option value="inativa">Inativa — fora das visitas</option></select></label>' +
+    '<label class="sv-field" id="sv-m-mot-w">Motivo<select id="sv-m-mot"><option value="">Escolha…</option>' + motivos.map(function(x){ return '<option>' + svEsc(x) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="sv-field" id="sv-m-ate-w">Pausada até (opcional)<input type="date" id="sv-m-ate"></label>' +
+    '<label class="sv-field">Observação<textarea id="sv-m-obs" rows="2" placeholder="Obrigatória se o motivo for “outro”"></textarea></label>' +
+    '<div class="sv-sub" style="margin-top:10px">A loja continua no histórico, nos indicadores e nas pendências. Nada é apagado.</div>' +
+    '<div id="sv-m-err"></div>' +
+    '<div class="sv-modal-foot"><button class="sv-btn" onclick="svFecharModal()">Cancelar</button><button class="sv-btn sv-btn-pri" id="sv-m-ok" onclick="svSalvarSituacao(\'' + svEsc(l.id) + '\',' + Number(l.versao||0) + ')">Salvar</button></div></div>';
+  var sit = document.getElementById('sv-m-sit');
+  sit.value = l.situacao === 'ativa' ? 'pausada' : 'ativa';
+  var ajustar = function(){ var v = sit.value; document.getElementById('sv-m-mot-w').style.display = v==='ativa'?'none':'flex'; document.getElementById('sv-m-ate-w').style.display = v==='pausada'?'flex':'none'; };
+  sit.addEventListener('change', ajustar); ajustar();
+  m.classList.add('on');
+}
+function svFecharModal(){ var m = document.getElementById('sv-modal'); m.classList.remove('on'); m.innerHTML = ''; }
+function svSalvarSituacao(id, versao){
+  var sit = document.getElementById('sv-m-sit').value, mot = document.getElementById('sv-m-mot').value,
+      ate = document.getElementById('sv-m-ate').value, obs = document.getElementById('sv-m-obs').value.trim();
+  var err = document.getElementById('sv-m-err');
+  if(sit !== 'ativa' && !mot){ err.innerHTML = '<div class="sv-err" style="margin-top:10px">Escolha o motivo.</div>'; return; }
+  if(mot === 'outro' && !obs){ err.innerHTML = '<div class="sv-err" style="margin-top:10px">Descreva o motivo na observação.</div>'; return; }
+  var btn = document.getElementById('sv-m-ok'); btn.disabled = true; btn.textContent = 'Salvando…';
+  svPost('setStoreEligibility', { loja_id:id, situacao:sit, motivo:mot, ate:ate, obs:obs, versao:versao }).then(function(r){
+    var l = SV_STATE.dados.lojas.filter(function(x){ return x.id === id; })[0];
+    if(l){ l.situacao = r.situacao; l.pausadaAte = r.pausadaAte; l.motivo = r.motivo; l.obs = r.obs; l.versao = r.versao; l.atualizadoPor = r.atualizadoPor; l.atualizadoEm = r.atualizadoEm; l.situacaoPadrao = false; l.pausaExpirada = false; }
+    svFecharModal(); svRenderLojas(); svToast('Situação salva no servidor.');
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = 'Salvar';
+    var conf = e.resp && e.resp.conflito;
+    err.innerHTML = '<div class="sv-err" style="margin-top:10px">' + svEsc(e.message) + (conf ? '<br><button class="sv-btn sv-btn-sm" style="margin-top:8px" onclick="svFecharModal();svRefresh()">Recarregar lista</button>' : '') + '</div>';
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════
+// RADAR DE PRODUTOS
+// ════════════════════════════════════════════════════════════════════
+function svAbrirRadar(id){
+  var R = SV_STATE.radar;
+  if(R.lojaId !== id){ R.lojaId = id; R.dados = null; R.aba = 'recomendados'; R.completo = false; R.industria = ''; }
+  svMostrarTela('radar');
+  try{ document.getElementById('sup-panel-supervisao').scrollIntoView({behavior:'smooth', block:'start'}); }catch(e){}
+}
+function svRadarSet(k, v){ SV_STATE.radar[k] = v; if(k === 'meses') SV_STATE.radar.dados = null; if(k === 'aba') SV_STATE.radar.completo = false; svRenderRadar(); }
+function svRenderRadar(){
+  var R = SV_STATE.radar, box = document.getElementById('sv-tela-radar');
+  if(!R.lojaId){ box.innerHTML = '<div class="sv-empty">Escolha uma loja na aba <b>Lojas</b> e toque em “Radar de produtos”.</div>'; return; }
+  var l = ((SV_STATE.dados||{}).lojas||[]).filter(function(x){ return x.id === R.lojaId; })[0] || {fantasia:'Loja '+R.lojaId, id:R.lojaId};
+  if(!R.dados){
+    box.innerHTML = '<div class="sv-loading">Montando radar de ' + svEsc(l.fantasia) + '…</div>';
+    var pedido = R.lojaId + '|' + R.meses;
+    svGet('getRiskRadar', { loja_id:R.lojaId, meses:R.meses }).then(function(d){
+      if(pedido !== R.lojaId + '|' + R.meses) return;
+      R.dados = d; R.erro = ''; svRenderRadar();
+    }).catch(function(e){ box.innerHTML = '<div class="sv-err">Radar indisponível: ' + svEsc(e.message) + '<br><button class="sv-btn sv-btn-sm" style="margin-top:8px" onclick="svRenderRadar()">Tentar de novo</button></div>'; });
+    return;
+  }
+  var d = R.dados, topN = ((SV_STATE.dados||{}).config||{}).top_n || 10;
+  var abas = [['recomendados','Recomendados'],['loja','Nesta loja'],['rede','Nesta rede'],['todos','Todos os produtos']];
+  var lista = (R.aba === 'recomendados' ? d.recomendados : d[R.aba]) || [];
+  var inds = {}; (R.aba==='recomendados'?[]:lista).forEach(function(p){ if(p.industria) inds[p.industria]=1; });
+  if(R.industria && R.aba !== 'recomendados') lista = lista.filter(function(p){ return p.industria === R.industria; });
+  if(R.aba !== 'recomendados'){
+    var o = { valor:function(a,b){ return b.total-a.total; }, qtde:function(a,b){ return b.qtde-a.qtde || b.total-a.total; }, rec:function(a,b){ return b.mesesComRetorno-a.mesesComRetorno || b.total-a.total; } };
+    lista = lista.slice().sort(o[R.ordem] || o.valor);
+  }
+  var total = lista.length, mostrar = R.completo || R.aba === 'recomendados' ? lista : lista.slice(0, topN);
+  var den = R.aba === 'loja' ? d.denoms.loja : R.aba === 'rede' ? d.denoms.rede : d.denoms.empresa;
+  var denTxt = R.aba === 'loja' ? 'devolução desta loja' : R.aba === 'rede' ? 'devolução da rede ' + d.redeNome.replace(/^GRUPO /,'') + ' (' + d.lojasNaRede + ' lojas)' : 'devolução de toda a base';
+
+  var html = '<div class="sv-head-loja"><div><h3>' + svEsc(l.fantasia) + '</h3><div class="sv-sub">ID ' + svEsc(l.id) + ' · ' + svEsc(d.redeNome) + ' · ' + svEsc(l.bairro||'') + ' · ' + svEsc(l.cidade||'') + '</div>' +
+    '<div class="sv-sub" style="margin-top:4px">Histórico da loja: <b>' + svBRL(d.denoms.loja) + '</b> · rede: ' + svBRL(d.denoms.rede) + ' · período: ' + svEsc(d.periodo) + '</div></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (l.situacao ? svSitBadge(l) : '') +
+    '<div class="sv-seg"><button class="' + (R.meses===0?'on':'') + '" onclick="svRadarSet(\'meses\',0)">Todo o histórico</button><button class="' + (R.meses===3?'on':'') + '" onclick="svRadarSet(\'meses\',3)">Últimos 3 meses</button></div>' +
+    '<button class="sv-btn sv-btn-sm" onclick="svMostrarTela(\'lojas\')">← Lojas</button></div></div>' +
+    '<div class="sv-note">📌 <b>Histórico de devoluções</b> — a base não informa o motivo, então isto <b>não</b> indica vencimento. Use para decidir o que conferir na gôndola.</div>' +
+    '<div class="sv-tabs" style="margin-bottom:10px">' + abas.map(function(a){ var n = a[0]==='recomendados' ? d.recomendados.length : (d[a[0]]||[]).length; return '<button class="sv-tab' + (R.aba===a[0]?' on':'') + '" onclick="svRadarSet(\'aba\',\'' + a[0] + '\')">' + a[1] + '<span class="sv-badge">' + n + '</span></button>'; }).join('') + '</div>';
+  if(R.aba !== 'recomendados'){
+    html += '<div class="sv-filters"><select onchange="svRadarSet(\'ordem\',this.value)" aria-label="Ordenar">' +
+      [['valor','Ordenar por valor (R$)'],['qtde','Ordenar por quantidade'],['rec','Ordenar por recorrência (meses)']].map(function(x){ return '<option value="'+x[0]+'"'+(R.ordem===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('') + '</select>' +
+      '<select onchange="svRadarSet(\'industria\',this.value)" aria-label="Indústria"><option value="">Todas as indústrias</option>' + Object.keys(inds).sort().map(function(x){ return '<option'+(R.industria===x?' selected':'')+'>'+svEsc(x)+'</option>'; }).join('') + '</select></div>' +
+      '<div class="sv-meta">Participação = produto ÷ ' + svBRL(den) + ' (' + svEsc(denTxt) + '). Curva ABC pelo valor.</div>';
+  } else {
+    html += '<div class="sv-meta">Principais produtos da loja e da rede, sem repetir. “Presença a confirmar” = devolvido na rede, ainda não nesta loja.</div>';
+  }
+  if(!mostrar.length){ html += '<div class="sv-empty">' + (R.aba==='loja' ? 'Esta loja não tem devoluções no período. Sem histórico não significa sem risco — confira os principais da rede.' : 'Nenhum produto neste recorte.') + '</div>'; box.innerHTML = html; return; }
+
+  if(R.aba === 'recomendados'){
+    html += '<div class="sv-list"><div class="sv-prod sv-head"><div>#</div><div>Produto</div><div class="sv-num">Na loja</div><div class="sv-num">Na rede</div><div class="sv-num">Lojas rede</div><div class="sv-num">Últ. dev.</div><div style="grid-column:span 2">Por que conferir</div></div>';
+    mostrar.forEach(function(p, i){
+      html += '<div class="sv-prod"><div class="sv-n sv-c-n">' + (i+1) + '</div>' +
+        '<div class="sv-c-nome"><div class="sv-nome">' + svEsc(p.nome) + '</div><div class="sv-sub">' + (p.codigo ? 'Cód. ' + svEsc(p.codigo) : '<span class="sv-badge sv-b-warn">código a conciliar</span>') + ' · ' + svEsc(p.industria) + '</div></div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Na loja</span>' + svBRL(p.totalLoja) + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Na rede</span>' + svBRL(p.totalRede) + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Lojas rede</span>' + p.lojasAfetadasRede + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Últ. dev.</span>' + svMes(p.ultimoMes) + '</div>' +
+        '<div style="grid-column:span 2"><span class="sv-badge ' + (p.presencaConfirmada ? 'sv-b-bad' : 'sv-b-blue') + '">' + svEsc(p.motivo) + '</span></div></div>';
+    });
+  } else {
+    html += '<div class="sv-list"><div class="sv-prod sv-head"><div>ABC</div><div>Produto</div><div class="sv-num">Devolução</div><div class="sv-num">Qtd</div><div class="sv-num">Meses</div><div class="sv-num">Lojas</div><div class="sv-num">Últ. dev.</div><div class="sv-num">Particip.</div></div>';
+    mostrar.forEach(function(p){
+      html += '<div class="sv-prod"><div class="sv-c-n"><span class="sv-abc sv-abc-' + p.abc + '">' + p.abc + '</span></div>' +
+        '<div class="sv-c-nome"><div class="sv-nome">' + svEsc(p.nome) + '</div><div class="sv-sub">' +
+          (p.codigo ? 'Cód. ' + svEsc(p.codigo) : '<span class="sv-badge sv-b-warn" title="Código original: ' + svEsc(p.codigoOriginal) + '">código a conciliar</span>') + ' · ' + svEsc(p.industria) +
+          (p.descricoesDivergentes ? ' · <span class="sv-badge sv-b-warn" title="O mesmo código aparece com descrições diferentes no histórico — validar no ERP">descrições divergentes</span>' : '') + '</div></div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Devolução</span>' + svBRL(p.total) + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Qtd (un. comercial)</span>' + svNumBR(p.qtde) + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Meses</span>' + p.mesesComRetorno + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Lojas</span>' + p.lojasAfetadas + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Últ. dev.</span>' + svMes(p.ultimoMes) + '</div>' +
+        '<div class="sv-num"><span class="sv-lbl-m">Particip.</span>' + svPct(p.participacao) + '</div></div>';
+    });
+  }
+  html += '</div>';
+  if(R.aba !== 'recomendados' && total > topN){
+    html += '<div style="text-align:center;margin-top:10px"><button class="sv-btn" onclick="svRadarSet(\'completo\',' + (!R.completo) + ')">' + (R.completo ? 'Mostrar só os ' + topN + ' primeiros' : 'Ver lista completa (' + total + ')') + '</button></div>';
+  }
+  box.innerHTML = html;
+}
+
+// ════════════════════════════════════════════════════════════════════
+// CONCILIAÇÃO — nomes do histórico sem loja
+// ════════════════════════════════════════════════════════════════════
+function svCarregarConc(forcar){
+  var C = SV_STATE.conc, box = document.getElementById('sv-tela-conc');
+  if(C.dados && !forcar){ svRenderConc(); return; }
+  box.innerHTML = '<div class="sv-loading">Carregando nomes a conciliar…</div>';
+  svGet('listUnmatched').then(function(d){ C.dados = d; svRenderConc(); })
+    .catch(function(e){ box.innerHTML = '<div class="sv-err">Não foi possível carregar: ' + svEsc(e.message) + '</div>'; });
+}
+function svRenderConc(){
+  var d = SV_STATE.conc.dados, box = document.getElementById('sv-tela-conc');
+  var pode = d.podeEditar;
+  var tot = d.nomes.reduce(function(s,n){ return s + n.total; }, 0);
+  var html = '<div class="sv-note">Nomes do histórico que não batem com nenhuma loja do cadastro (BASE_PDV). O valor deles <b>continua no total geral</b> como “não conciliado”. Escolha a loja certa ou marque “não é supermercado”.' + (pode ? '' : ' <b>Só a gestão pode conciliar.</b>') + '</div>' +
+    '<div class="sv-meta">' + d.nomes.length + ' nomes · ' + svBRL(tot) + ' a conciliar</div>';
+  if(!d.nomes.length){ box.innerHTML = html + '<div class="sv-empty">✅ Tudo conciliado.</div>'; return; }
+  var opts = d.lojas.slice().sort(function(a,b){ return a.fantasia.localeCompare(b.fantasia); }).map(function(l){ return '<option value="' + svEsc(l.id) + '">' + svEsc(l.fantasia) + ' · ' + svEsc(l.cidade) + ' (' + svEsc(l.id) + ')</option>'; }).join('');
+  html += '<div class="sv-list">';
+  d.nomes.forEach(function(n, i){
+    html += '<div class="sv-conc"><div class="sv-c-nome"><div class="sv-nome">' + svEsc(n.nome) + '</div><div class="sv-sub">Grupo na planilha: ' + svEsc(n.grupo||'—') + ' · ' + n.linhas + ' linhas · última ' + svMes(n.ultimoMes) + '</div></div>' +
+      '<div class="sv-num"><span class="sv-lbl-m">Valor</span>' + svBRL(n.total) + '</div>' +
+      (pode ? '<div class="sv-sugs">' + n.sugestoes.map(function(s){ return '<button class="sv-btn sv-btn-sm" onclick="svConciliar(' + i + ',\'' + svEsc(s.id) + '\')" title="Semelhança ' + Math.round(s.score*100) + '%">→ ' + svEsc(s.fantasia) + '</button>'; }).join('') +
+        '<select class="sv-in" id="sv-conc-sel-' + i + '" aria-label="Escolher loja"><option value="">Outra loja…</option>' + opts + '</select>' +
+        '<button class="sv-btn sv-btn-sm" onclick="svConciliar(' + i + ', document.getElementById(\'sv-conc-sel-' + i + '\').value)">Vincular</button>' +
+        '<button class="sv-btn sv-btn-sm" onclick="svConciliar(' + i + ',\'NAO_SUPERMERCADO\')">Não é supermercado</button></div>'
+       : '<div class="sv-sugs">' + (n.sugestoes.length ? '<span class="sv-sub">Possível: ' + n.sugestoes.map(function(s){ return svEsc(s.fantasia); }).join(' · ') + '</span>' : '') + '</div>') +
+    '</div>';
+  });
+  box.innerHTML = html + '</div>';
+}
+function svConciliar(i, lojaId){
+  var n = SV_STATE.conc.dados.nomes[i]; if(!n) return;
+  if(!lojaId){ svToast('Escolha a loja na lista.'); return; }
+  var alvo = lojaId === 'NAO_SUPERMERCADO' ? 'não é supermercado' : (SV_STATE.conc.dados.lojas.filter(function(l){ return l.id === lojaId; })[0]||{}).fantasia;
+  if(!confirm('Vincular "' + n.nome + '" a ' + alvo + '?\nO histórico desse nome passa a contar para essa loja.')) return;
+  svPost('setAlias', { nome_historico:n.nome, loja_id:lojaId }).then(function(){
+    svToast('Conciliado: ' + n.nome);
+    SV_STATE.radar.dados = null;
+    return Promise.all([svCarregarConc(true), svGet('listStores').then(function(d){ SV_STATE.dados = d; svMontarFiltros(); })]);
+  }).catch(function(e){ svToast('Erro: ' + e.message); });
 }
 </script>
 
