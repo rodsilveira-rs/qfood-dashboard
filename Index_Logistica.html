@@ -1267,9 +1267,10 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
       <div class="sv-tabs" role="tablist">
         <button class="sv-tab on" data-sv="lojas" onclick="svMostrarTela('lojas')">🏬 Lojas</button>
         <button class="sv-tab" data-sv="radar" onclick="svMostrarTela('radar')">🎯 Radar de produtos</button>
+        <button class="sv-tab" data-sv="rotas" onclick="svMostrarTela('rotas')">🗺️ Rotas</button>
         <button class="sv-tab" data-sv="conc" onclick="svMostrarTela('conc')">🔗 Conciliação <span class="sv-badge sv-b-warn" id="sv-conc-badge">…</span></button>
         <span style="flex:1"></span>
-        <button class="sv-tab" onclick="SV_STATE.radar.dados=null;SV_STATE.conc.dados=null;svRefresh()" title="Recarregar do servidor">🔄</button>
+        <button class="sv-tab" onclick="SV_STATE.radar.dados=null;SV_STATE.conc.dados=null;SV_STATE.rotas.lista=null;svRefresh()" title="Recarregar do servidor">🔄</button>
       </div>
       <div id="sv-tela-lojas">
         <div class="sv-kpis" id="sv-kpis"></div>
@@ -1292,6 +1293,7 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
         <div class="sv-sel-bar" id="sv-sel-bar"></div>
       </div>
       <div id="sv-tela-radar" style="display:none"></div>
+      <div id="sv-tela-rotas" style="display:none"></div>
       <div id="sv-tela-conc" style="display:none"></div>
       <div class="sv-modal" id="sv-modal" onclick="if(event.target===this)svFecharModal()"></div>
       <div class="sv-toast" id="sv-toast" role="status"></div>
@@ -6699,10 +6701,11 @@ function svRefresh(){
 function svMostrarTela(tela){
   SV_STATE.tela = tela;
   document.querySelectorAll('#sup-panel-supervisao .sv-tab').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-sv')===tela); });
-  ['lojas','radar','conc'].forEach(function(t){ var el = document.getElementById('sv-tela-'+t); if(el) el.style.display = t===tela ? 'block':'none'; });
+  ['lojas','radar','conc','rotas'].forEach(function(t){ var el = document.getElementById('sv-tela-'+t); if(el) el.style.display = t===tela ? 'block':'none'; });
   if(tela==='lojas') svRenderLojas();
   if(tela==='radar') svRenderRadar();
   if(tela==='conc') svCarregarConc();
+  if(tela==='rotas' && typeof svRenderRotas === 'function') svRenderRotas();
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -6897,6 +6900,7 @@ function svSalvarSituacao(id, versao){
     var l = SV_STATE.dados.lojas.filter(function(x){ return x.id === id; })[0];
     if(l){ l.situacao = r.situacao; l.pausadaAte = r.pausadaAte; l.motivo = r.motivo; l.obs = r.obs; l.versao = r.versao; l.atualizadoPor = r.atualizadoPor; l.atualizadoEm = r.atualizadoEm; l.situacaoPadrao = false; l.pausaExpirada = false; }
     svFecharModal(); svRenderLojas(); svToast('Situação salva no servidor.');
+    if(r.alertaRotas && r.alertaRotas.length) alert('Atenção: esta loja está na rota de ' + r.alertaRotas.map(function(x){ return svDataBR(x.data) + ' (' + x.status.replace('_',' ') + ')'; }).join(', ') + '.\nAbra a aba Rotas para substituir a loja ou cancelar a parada.');
   }).catch(function(e){
     btn.disabled = false; btn.textContent = 'Salvar';
     var conf = e.resp && e.resp.conflito;
@@ -7034,5 +7038,469 @@ function svConciliar(i, lojaId){
 }
 </script>
 
+<!-- ════════════════════════════════════════════════════════════════════
+     SUPERVISÃO DE VAREJO — ROTAS (gestão) + MODO CAMPO (Gean) · prefixos sv / svc
+     ════════════════════════════════════════════════════════════════════ -->
+<style id="sv-style-rotas">
+.sv-rota-card{display:grid;grid-template-columns:110px 1fr auto;gap:14px;align-items:center;background:var(--svc,#1F2635);border:1px solid var(--svb,rgba(255,255,255,.1));border-radius:12px;padding:12px 14px}
+.sv-rota-dt{font-weight:800;font-size:1.05rem}.sv-rota-dt small{display:block;font-weight:500;color:var(--svm,#8B95A8);font-size:.72rem;text-transform:uppercase}
+.sv-ed{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.sv-ed-col{background:var(--svc,#1F2635);border:1px solid var(--svb,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0}
+.sv-ed-col h4{margin:0 0 10px;font-size:.85rem;text-transform:uppercase;letter-spacing:.06em;color:var(--svm,#8B95A8)}
+.sv-ed-form{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.sv-cand,.sv-sel{display:flex;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--svb,rgba(255,255,255,.08))}
+.sv-cand:last-child,.sv-sel:last-child{border-bottom:0}
+.sv-cand .sv-grow,.sv-sel .sv-grow{flex:1;min-width:0}
+.sv-ord{width:26px;height:26px;border-radius:50%;background:#E11D2A;color:#fff;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.sv-mini{background:none;border:1px solid var(--svb,rgba(255,255,255,.12));color:var(--svt,#E8ECF3);border-radius:6px;min-width:32px;min-height:32px;cursor:pointer}
+.sv-mini:disabled{opacity:.3}
+.sv-resumo{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;padding-top:12px;border-top:1px solid var(--svb,rgba(255,255,255,.1));font-size:.85rem}
+.sv-resumo b{font-size:1.05rem}
+@media (max-width:900px){.sv-ed{grid-template-columns:1fr}.sv-ed-form{grid-template-columns:1fr 1fr}.sv-rota-card{grid-template-columns:1fr}}
+
+/* ═════ MODO CAMPO (visual do mockup) ═════ */
+#svc-app{position:fixed;inset:0;z-index:10050;background:#05070b;display:none;font-family:var(--v2-font,'Inter',system-ui,sans-serif);color:#F2F4F8}
+#svc-app.on{display:block}
+.svc-phone{max-width:480px;height:100%;margin:0 auto;background:#0B0D12;display:flex;flex-direction:column;position:relative;box-shadow:0 0 0 1px rgba(255,255,255,.04)}
+.svc-top{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));border-bottom:1px solid rgba(255,255,255,.05)}
+.svc-top .svc-ic{background:none;border:0;color:#F2F4F8;font-size:1.3rem;width:44px;height:44px;border-radius:12px;cursor:pointer}
+.svc-logo{font-weight:900;font-size:1.35rem;color:#E11D2A;letter-spacing:.02em;line-height:1;text-align:center}
+.svc-logo small{display:block;font-size:.5rem;color:#F2F4F8;letter-spacing:.35em;font-weight:700;margin-top:2px}
+.svc-title{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.05rem}
+.svc-body{flex:1;overflow-y:auto;padding:16px 16px 190px;-webkit-overflow-scrolling:touch}
+.svc-hello{display:flex;gap:12px;align-items:center;margin:4px 0 18px}
+.svc-av{width:48px;height:48px;border-radius:50%;background:#1A1E27;border:2px solid #2A303C;display:flex;align-items:center;justify-content:center;font-size:1.3rem}
+.svc-hello h2{margin:0;font-size:1.45rem;font-weight:800}
+.svc-hello .svc-sub{border-left:3px solid #E11D2A;padding-left:8px;margin-top:4px;color:#C9CED8;font-size:.9rem}
+.svc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.svc-card{background:#161A22;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px}
+.svc-card .svc-k{font-size:.8rem;color:#AEB5C2;margin-top:6px}
+.svc-card .svc-v{font-size:1.25rem;font-weight:800;margin-top:2px;line-height:1.2}
+.svc-card .svc-i{font-size:1.4rem}
+.svc-card.svc-red{background:#3A1418;border-color:#5A1A20}
+.svc-card.svc-ok{background:#0F2A20;border-color:#1A4A35}
+.svc-btn{width:100%;min-height:58px;border:0;border-radius:14px;background:#E11D2A;color:#fff;font-size:1.12rem;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin:6px 0 14px}
+.svc-btn:disabled{background:#2A2E37;color:#8C93A1;cursor:default}
+.svc-btn.svc-ghost{background:#161A22;border:1px solid #2A303C;color:#F2F4F8;min-height:52px;font-size:1rem}
+.svc-btn.svc-green{background:#16A34A}
+.svc-why{font-size:.82rem;color:#F5B041;text-align:center;margin:-8px 0 14px}
+.svc-route{position:relative;padding-left:26px;margin-top:10px}
+.svc-route:before{content:'';position:absolute;left:8px;top:8px;bottom:14px;width:2px;background:#E11D2A}
+.svc-pt{position:relative;margin-bottom:14px}
+.svc-pt:before{content:'';position:absolute;left:-24px;top:3px;width:14px;height:14px;border-radius:50%;background:#E11D2A;border:3px solid #0B0D12;box-shadow:0 0 0 2px #E11D2A}
+.svc-pt.svc-end:before{background:#0B0D12;box-shadow:0 0 0 2px #8C93A1}
+.svc-pt small{display:block;color:#AEB5C2;font-size:.76rem}
+.svc-chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.72rem;font-weight:700;background:#2A303C;color:#D5DAE3;white-space:nowrap}
+.svc-chip.ok{background:#16A34A;color:#fff}.svc-chip.bad{background:#7F1D1D;color:#FECACA}.svc-chip.warn{background:#78350F;color:#FDE68A}.svc-chip.red{background:#E11D2A;color:#fff}
+.svc-mk{display:flex;gap:12px;align-items:center;background:#161A22;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;margin-bottom:10px;cursor:pointer;min-height:72px}
+.svc-mk:active{background:#1C212B}
+.svc-num{width:30px;height:30px;border-radius:50%;background:#E11D2A;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.svc-num.done{background:#16A34A}.svc-num.skip{background:#4B5563}
+.svc-mk .svc-g{flex:1;min-width:0}
+.svc-mk b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:.98rem;line-height:1.25}
+.svc-mk small{color:#AEB5C2;font-size:.8rem}
+.svc-sum{display:flex;justify-content:space-between;align-items:center;background:#161A22;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:.9rem}
+.svc-sticky{position:absolute;left:0;right:0;bottom:74px;padding:10px 16px;background:linear-gradient(transparent,#0B0D12 30%)}
+.svc-sticky .svc-btn{margin:0}
+.svc-nav{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:#0E1117;border-top:1px solid rgba(255,255,255,.06);padding-bottom:env(safe-area-inset-bottom)}
+.svc-nav button{background:none;border:0;color:#8C93A1;font-size:.72rem;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 0 12px;cursor:pointer;min-height:64px}
+.svc-nav button span{font-size:1.25rem}
+.svc-nav button.on{color:#E11D2A;font-weight:700}
+.svc-sec{font-weight:800;font-size:1rem;margin:18px 0 10px;display:flex;align-items:center;gap:8px}
+.svc-prod{background:#161A22;border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.svc-prod b{display:block;font-size:.92rem;line-height:1.3}
+.svc-prod .svc-row{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:.8rem;color:#AEB5C2;flex-wrap:wrap}
+.svc-note{font-size:.8rem;color:#C9CED8;background:#141A27;border:1px solid #23314D;border-radius:12px;padding:10px 12px;margin:10px 0}
+.svc-seg{display:flex;background:#161A22;border-radius:12px;padding:4px;margin-bottom:10px}
+.svc-seg button{flex:1;background:none;border:0;color:#AEB5C2;padding:10px;border-radius:9px;font-weight:700;font-size:.85rem;min-height:44px;cursor:pointer}
+.svc-seg button.on{background:#2A303C;color:#fff}
+.svc-sheet{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:5}
+.svc-sheet.on{display:flex}
+.svc-sheet-box{background:#12151C;width:100%;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:85%;overflow:auto}
+.svc-sheet-box h3{margin:0 0 12px}
+.svc-opt{display:flex;align-items:center;gap:10px;background:#161A22;border:1px solid #2A303C;border-radius:12px;padding:12px;margin-bottom:8px;min-height:48px;cursor:pointer;font-size:.95rem}
+.svc-opt input{width:20px;height:20px;accent-color:#E11D2A}
+.svc-ta{width:100%;background:#161A22;border:1px solid #2A303C;border-radius:12px;color:#F2F4F8;padding:12px;font-size:1rem;min-height:80px;font-family:inherit;box-sizing:border-box}
+.svc-empty{text-align:center;color:#AEB5C2;padding:30px 10px;font-size:.95rem;line-height:1.5}
+.svc-banner{background:#3B2A0B;color:#FDE68A;font-size:.78rem;text-align:center;padding:6px}
+.svc-toast{position:absolute;left:16px;right:16px;bottom:90px;background:#1F2937;border:1px solid #374151;color:#fff;padding:12px 14px;border-radius:12px;font-size:.9rem;display:none;z-index:9}
+.svc-toast.on{display:block}
+</style>
+
+<script>
+// ════════════════════════════════════════════════════════════════════
+// ROTAS — tela da gestão (dentro da Supervisão)
+// ════════════════════════════════════════════════════════════════════
+SV_STATE.rotas = { lista: null, papeis: {}, config: {}, hoje: '', editor: null, erro: '' };
+var SV_DIAS = ['dom','seg','ter','qua','qui','sex','sáb'];
+var SV_ROTA_ST = { rascunho:['Rascunho',''], publicada:['Publicada','sv-b-blue'], em_andamento:['Em andamento','sv-b-warn'], concluida:['Concluída','sv-b-ok'], cancelada:['Cancelada','sv-b-bad'] };
+var SV_PAR_ST = { a_visitar:['A visitar',''], em_andamento:['Em andamento','warn'], concluida:['Visitado','ok'], nao_realizada:['Não realizada','bad'], reagendada:['Reagendada','warn'] };
+
+function svDiaSemana(iso){ var p = String(iso).split('-'); var d = new Date(+p[0], +p[1]-1, +p[2]); return SV_DIAS[d.getDay()]; }
+function svProxSexta(hojeIso){ var p = String(hojeIso||'').split('-'); var d = p.length===3 ? new Date(+p[0],+p[1]-1,+p[2]) : new Date(); var add = (5 - d.getDay() + 7) % 7; d.setDate(d.getDate()+add); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function svHoraBR(iso){ var m = String(iso||'').match(/T(\d{2}:\d{2})/); return m ? m[1] : ''; }
+function svNomeEmail(e){ e = String(e||''); var n = e.split('@')[0].split('.')[0]; return n ? n.charAt(0).toUpperCase() + n.slice(1) : e; }
+function svEnderecoCompleto(l){ return [l.endereco, l.bairro, l.cidade, l.uf || 'ES'].filter(Boolean).join(', '); }
+function svEnderecoIncerto(l){ return !/\d/.test(String(l.endereco||'')) || /S\/?N/i.test(String(l.endereco||'')); }
+function svMapsLink(l){
+  var q = svEnderecoIncerto(l) ? (l.fantasia + ', ' + l.bairro + ', ' + l.cidade + ', ES') : svEnderecoCompleto(l);
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+}
+function svMapsRota(origem, lojas){
+  if(!lojas.length) return '';
+  var dest = lojas[lojas.length-1], ways = lojas.slice(0,-1);
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(origem) +
+    '&destination=' + encodeURIComponent(svEnderecoCompleto(dest)) +
+    (ways.length ? '&waypoints=' + encodeURIComponent(ways.map(svEnderecoCompleto).join('|')) : '');
+}
+
+function svCarregarRotas(){
+  var R = SV_STATE.rotas, box = document.getElementById('sv-tela-rotas');
+  box.innerHTML = '<div class="sv-loading">Carregando rotas…</div>';
+  return svGet('listRoutes').then(function(d){
+    R.lista = d.rotas; R.papeis = d.papeis; R.config = d.config; R.hoje = d.hoje; R.erro = '';
+    svRenderRotas();
+  }).catch(function(e){ box.innerHTML = '<div class="sv-err">Não foi possível carregar as rotas: ' + svEsc(e.message) + '<br><button class="sv-btn sv-btn-sm" style="margin-top:8px" onclick="svCarregarRotas()">Tentar de novo</button></div>'; });
+}
+function svRenderRotas(){
+  var R = SV_STATE.rotas, box = document.getElementById('sv-tela-rotas');
+  if(!R.lista){ svCarregarRotas(); return; }
+  if(R.editor){ svRenderEditor(); return; }
+  var P = R.papeis || {};
+  var html = '<div class="sv-filters">' + (P.gestao ? '<button class="sv-btn sv-btn-pri" onclick="svNovaRota()">＋ Nova rota</button>' : '') +
+    '<button class="sv-btn" onclick="svcAbrir(true)">📱 Abrir modo campo</button><span style="flex:1"></span>' +
+    '<span class="sv-meta" style="margin:0">Saída: ' + svEsc(R.config.origem||'') + '</span></div>';
+  if(!R.lista.length){ box.innerHTML = html + '<div class="sv-empty">Nenhuma rota ainda.' + (P.gestao ? ' Toque em <b>＋ Nova rota</b> para montar a primeira.' : '') + '</div>'; return; }
+  html += '<div class="sv-list">';
+  R.lista.forEach(function(r){
+    var st = SV_ROTA_ST[r.status] || [r.status,''];
+    var feitas = r.paradas.filter(function(p){ return p.status==='concluida'; }).length;
+    var lib = r.liberado_por ? '✅ Saída liberada ' + svHoraBR(r.liberado_em) + ' por ' + svNomeEmail(r.liberado_por) + (r.liberacao_excecao ? ' <span class="sv-badge sv-b-warn" title="' + svEsc(r.liberacao_excecao) + '">exceção</span>' : '') : (r.status==='publicada' ? '⏳ Aguardando liberação da saída' : '');
+    var acts = '';
+    if(P.gestao && (r.status==='rascunho' || r.status==='publicada')) acts += '<button class="sv-btn sv-btn-sm" onclick="svEditarRota(\'' + r.rota_id + '\')">Editar</button>';
+    if(P.gestao && r.status==='rascunho') acts += '<button class="sv-btn sv-btn-sm sv-btn-pri" onclick="svRotaAcao(\'' + r.rota_id + '\',\'publicar\')">Publicar</button>';
+    if(r.status==='publicada' && !r.liberado_por && (P.liberacao || P.gestao)) acts += '<button class="sv-btn sv-btn-sm sv-btn-pri" onclick="svRotaAcao(\'' + r.rota_id + '\',\'liberar\')">' + (P.liberacao ? '✅ Liberar saída' : 'Liberar por exceção') + '</button>';
+    if(P.gestao && ['rascunho','publicada','em_andamento'].indexOf(r.status)>=0) acts += '<button class="sv-btn sv-btn-sm" onclick="svRotaAcao(\'' + r.rota_id + '\',\'cancelar\')">Cancelar</button>';
+    acts += '<button class="sv-btn sv-btn-sm" onclick="svcAbrir(true,\'' + r.rota_id + '\')">📱 Ver</button>';
+    html += '<div class="sv-rota-card"><div class="sv-rota-dt"><small>' + svDiaSemana(r.data) + '</small>' + svDataBR(r.data).slice(0,5) + '</div>' +
+      '<div><div class="sv-nome">' + svEsc(r.cidade) + ' · ' + r.paradas.length + ' loja' + (r.paradas.length>1?'s':'') + ' <span class="sv-badge ' + st[1] + '">' + st[0] + '</span></div>' +
+      '<div class="sv-sub">' + svEsc(svNomeEmail(r.responsavel_email)) + ' · ' + r.paradas.map(function(p){ return svEsc((p.loja||{}).fantasia || p.loja_id); }).join(' → ') + '</div>' +
+      '<div class="sv-sub">' + (r.status==='em_andamento'||r.status==='concluida' ? feitas + ' de ' + r.paradas.length + ' visitadas · ' : '') + lib + (r.cancelado_motivo ? ' · cancelada: ' + svEsc(r.cancelado_motivo) : '') + '</div></div>' +
+      '<div class="sv-acts" style="justify-content:flex-end">' + acts + '</div></div>';
+  });
+  box.innerHTML = html + '</div>';
+}
+function svRotaAcao(id, acao){
+  var R = SV_STATE.rotas, r = R.lista.filter(function(x){ return x.rota_id===id; })[0]; if(!r) return;
+  var extra = {};
+  if(acao==='cancelar'){ var m = prompt('Motivo do cancelamento da rota de ' + svDataBR(r.data) + ':'); if(!m) return; extra.motivo = m; }
+  if(acao==='liberar' && !R.papeis.liberacao){ var x = prompt('Liberação por EXCEÇÃO (fica registrada). Motivo:'); if(!x) return; extra.excecao = x; }
+  if(acao==='liberar' && R.papeis.liberacao && !confirm('Confirmar que o carregamento terminou e liberar a saída de ' + svNomeEmail(r.responsavel_email) + '?')) return;
+  if(acao==='publicar' && !confirm('Publicar a rota? ' + svNomeEmail(r.responsavel_email) + ' passa a ver no celular.')) return;
+  svPost('setRouteStatus', Object.assign({ rota_id:id, acao:acao, versao:r.versao }, extra)).then(function(){
+    svToast('Rota atualizada.'); svCarregarRotas();
+  }).catch(function(e){ svToast('Erro: ' + e.message); if(e.resp && e.resp.conflito) svCarregarRotas(); });
+}
+
+// ─── Editor de rota ───
+function svGarantirLojas(){ return SV_STATE.dados ? Promise.resolve(SV_STATE.dados) : svGet('listStores').then(function(d){ SV_STATE.dados = d; try{ svMontarFiltros(); }catch(e){} return d; }); }
+function svNovaRota(){
+  var R = SV_STATE.rotas, C = R.config || {};
+  var cid = ((SV_STATE.dados||{}).config||{}).cidades_padrao || ['VILA VELHA'];
+  R.editor = { rota_id:'', versao:0, data: svProxSexta(R.hoje), responsavel_email: (C.campo_emails||[])[0]||'', cidade: '', tempo_loja_min: C.tempo_loja_min || 40, obs:'', paradas: [], sugerir: true, cidadePadrao: cid[0] };
+  svRenderEditor();
+}
+function svEditarRota(id){
+  var R = SV_STATE.rotas, r = R.lista.filter(function(x){ return x.rota_id===id; })[0]; if(!r) return;
+  R.editor = { rota_id:r.rota_id, versao:r.versao, status:r.status, data:r.data, responsavel_email:r.responsavel_email, cidade:r.cidade, tempo_loja_min:r.tempo_loja_min, obs:r.obs||'', paradas: r.paradas.map(function(p){ return p.loja_id; }) };
+  svRenderEditor();
+}
+function svRenderEditor(){
+  var R = SV_STATE.rotas, E = R.editor, box = document.getElementById('sv-tela-rotas');
+  if(!SV_STATE.dados){ box.innerHTML = '<div class="sv-loading">Carregando lojas…</div>'; svGarantirLojas().then(svRenderEditor).catch(function(e){ box.innerHTML = '<div class="sv-err">' + svEsc(e.message) + '</div>'; }); return; }
+  var D = SV_STATE.dados, porId = {};
+  D.lojas.forEach(function(l){ porId[l.id] = l; });
+  var cidades = {}; D.lojas.forEach(function(l){ cidades[l.cidade] = 1; });
+  if(!E.cidade){ var pad = svNorm(E.cidadePadrao||''); E.cidade = Object.keys(cidades).filter(function(c){ return svNorm(c)===pad; })[0] || Object.keys(cidades).sort()[0]; }
+  var daCidade = D.lojas.filter(function(l){ return svNorm(l.cidade)===svNorm(E.cidade); });
+  var cand = daCidade.filter(function(l){ return l.situacao==='ativa'; });
+  svPrioridade(cand, (D.config||{}).pesos);
+  cand.sort(function(a,b){ return b._prio - a._prio || b.total - a.total; });
+  if(E.sugerir){ E.paradas = cand.slice(0, (R.config.paradas_max||4)).map(function(l){ return l.id; }); E.sugerir = false; }
+  var sel = E.paradas.map(function(id){ return porId[id]; }).filter(Boolean);
+  var totCid = daCidade.reduce(function(s,l){ return s + l.total; }, 0);
+  var totSel = sel.reduce(function(s,l){ return s + (svNorm(l.cidade)===svNorm(E.cidade) ? l.total : 0); }, 0);
+  var opt = function(v,t,s){ return '<option value="' + svEsc(v) + '"' + (s?' selected':'') + '>' + svEsc(t) + '</option>'; };
+
+  var html = '<div class="sv-head-loja"><div><h3>' + (E.rota_id ? 'Editar rota' : 'Nova rota') + '</h3><div class="sv-sub">Saída: ' + svEsc(R.config.origem||'') + ' · após o carregamento</div></div>' +
+    '<button class="sv-btn sv-btn-sm" onclick="SV_STATE.rotas.editor=null;svRenderRotas()">← Voltar</button></div>' +
+    '<div class="sv-ed-form">' +
+      '<label class="sv-field">Data<input type="date" class="sv-in" value="' + svEsc(E.data) + '" onchange="SV_STATE.rotas.editor.data=this.value"></label>' +
+      '<label class="sv-field">Responsável<select class="sv-in" onchange="SV_STATE.rotas.editor.responsavel_email=this.value">' + (R.config.campo_emails||[]).map(function(e){ return opt(e, svNomeEmail(e) + ' (' + e + ')', e===E.responsavel_email); }).join('') + '</select></label>' +
+      '<label class="sv-field">Cidade<select class="sv-in" onchange="svEdCidade(this.value)">' + Object.keys(cidades).sort().map(function(c){ return opt(c, c, c===E.cidade); }).join('') + '</select></label>' +
+      '<label class="sv-field">Tempo por loja (min)<input type="number" inputmode="numeric" min="10" max="180" class="sv-in" value="' + Number(E.tempo_loja_min) + '" onchange="SV_STATE.rotas.editor.tempo_loja_min=+this.value;svRenderEditor()"></label>' +
+    '</div><div class="sv-ed">';
+  html += '<div class="sv-ed-col"><h4>Lojas ativas em ' + svEsc(E.cidade) + ' · por prioridade</h4>';
+  if(!cand.length) html += '<div class="sv-empty">Nenhuma loja ativa nesta cidade.</div>';
+  cand.forEach(function(l){
+    var ja = E.paradas.indexOf(l.id) >= 0;
+    var outras = (l.rotasAbertas||[]).filter(function(x){ return x.rota_id !== E.rota_id; });
+    html += '<div class="sv-cand"><input type="checkbox" ' + (ja?'checked':'') + ' onchange="svEdToggle(\'' + l.id + '\',this.checked)" aria-label="Incluir ' + svEsc(l.fantasia) + '" style="width:20px;height:20px">' +
+      '<div class="sv-grow"><div class="sv-nome">' + svEsc(l.fantasia) + '</div><div class="sv-sub">' + svEsc(l.bairro) + ' · ' + svBRL(l.total) + ' · ' + svPct(l.pesoCidade) + ' da cidade · prioridade ' + l._prio +
+      (svEnderecoIncerto(l) ? ' · <span class="sv-badge sv-b-warn">confirmar endereço</span>' : '') +
+      (outras.length ? ' · <span class="sv-badge sv-b-blue">já na rota de ' + svDataBR(outras[0].data).slice(0,5) + '</span>' : '') + '</div></div></div>';
+  });
+  var foraAtivas = daCidade.filter(function(l){ return l.situacao!=='ativa'; }).length;
+  if(foraAtivas) html += '<div class="sv-sub" style="margin-top:8px">' + foraAtivas + ' loja(s) pausada(s)/inativa(s) não aparecem aqui.</div>';
+  html += '</div><div class="sv-ed-col"><h4>Ordem da rota (' + sel.length + ')</h4>';
+  if(!sel.length) html += '<div class="sv-empty">Marque as lojas ao lado.</div>';
+  sel.forEach(function(l, i){
+    var aviso = l.situacao !== 'ativa' ? ' <span class="sv-badge sv-b-bad">' + svEsc(l.situacao) + ' — substitua ou remova</span>' : '';
+    html += '<div class="sv-sel"><span class="sv-ord">' + (i+1) + '</span><div class="sv-grow"><div class="sv-nome">' + svEsc(l.fantasia) + aviso + '</div><div class="sv-sub">' + svEsc(svEnderecoCompleto(l)) + '</div></div>' +
+      '<button class="sv-mini" title="Subir" ' + (i===0?'disabled':'') + ' onclick="svEdMover(' + i + ',-1)">↑</button>' +
+      '<button class="sv-mini" title="Descer" ' + (i===sel.length-1?'disabled':'') + ' onclick="svEdMover(' + i + ',1)">↓</button>' +
+      '<button class="sv-mini" title="Remover" onclick="svEdToggle(\'' + l.id + '\',false)">✕</button></div>';
+  });
+  var link = svMapsRota(R.config.origem||'', sel);
+  html += '<div class="sv-resumo"><div>Peso financeiro coberto<br><b>' + (totCid>0 ? (totSel/totCid*100).toFixed(1)+'%' : 'sem base') + '</b> <span class="sv-sub">' + svBRL(totSel) + ' de ' + svBRL(totCid) + ' da cidade</span></div>' +
+    '<div>Tempo nas lojas<br><b>' + Math.floor(sel.length*E.tempo_loja_min/60) + 'h' + ('0'+(sel.length*E.tempo_loja_min%60)).slice(-2) + '</b> <span class="sv-sub">sem contar deslocamento</span></div>' +
+    (link ? '<div>Trajeto<br><a class="sv-btn sv-btn-sm" style="display:inline-block;text-decoration:none;margin-top:4px" href="' + link + '" target="_blank" rel="noopener">🗺️ Ver no Google Maps</a></div>' : '') + '</div>';
+  html += '</div></div><label class="sv-field">Observação para o Gean<textarea class="sv-in" rows="2" onchange="SV_STATE.rotas.editor.obs=this.value">' + svEsc(E.obs) + '</textarea></label>' +
+    '<div id="sv-ed-err"></div><div class="sv-modal-foot" style="justify-content:flex-start">' +
+    '<button class="sv-btn" onclick="svSalvarRota(false)">Salvar rascunho</button>' +
+    (E.status==='publicada' ? '<button class="sv-btn sv-btn-pri" onclick="svSalvarRota(false)">Salvar rota publicada</button>' : '<button class="sv-btn sv-btn-pri" onclick="svSalvarRota(true)">Salvar e publicar</button>') + '</div>';
+  box.innerHTML = html;
+}
+function svEdCidade(c){ var E = SV_STATE.rotas.editor; if(E.paradas.length && !confirm('Trocar a cidade limpa as lojas escolhidas. Continuar?')) { svRenderEditor(); return; } E.cidade = c; E.paradas = []; E.sugerir = true; svRenderEditor(); }
+function svEdToggle(id, on){ var P = SV_STATE.rotas.editor.paradas, i = P.indexOf(id); if(on && i<0) P.push(id); if(!on && i>=0) P.splice(i,1); svRenderEditor(); }
+function svEdMover(i, d){ var P = SV_STATE.rotas.editor.paradas, j = i + d; if(j<0||j>=P.length) return; var t = P[i]; P[i] = P[j]; P[j] = t; svRenderEditor(); }
+function svSalvarRota(publicar){
+  var R = SV_STATE.rotas, E = R.editor, err = document.getElementById('sv-ed-err');
+  if(!E.paradas.length){ err.innerHTML = '<div class="sv-err">Escolha ao menos uma loja.</div>'; return; }
+  svPost('saveRoute', { rota_id:E.rota_id, versao:E.versao, data:E.data, responsavel_email:E.responsavel_email, cidade:E.cidade, tempo_loja_min:E.tempo_loja_min, obs:E.obs, origem:R.config.origem, paradas:E.paradas }).then(function(r){
+    if(publicar) return svPost('setRouteStatus', { rota_id:r.rota_id, acao:'publicar', versao:r.versao });
+    return r;
+  }).then(function(){
+    R.editor = null; svToast(publicar ? 'Rota publicada. O Gean já vê no celular.' : 'Rota salva.'); svCarregarRotas();
+  }).catch(function(e){ err.innerHTML = '<div class="sv-err">' + svEsc(e.message) + '</div>'; });
+}
+
+// ════════════════════════════════════════════════════════════════════
+// MODO CAMPO — app do Gean (tela cheia, visual do mockup)
+// ════════════════════════════════════════════════════════════════════
+var SVC = { aberto:false, preview:false, tela:'inicio', rotas:[], rota:null, rotaFixa:'', hoje:'', papeis:{}, origem:'', parada:null, radar:{}, radarAba:'recomendados', carregando:false };
+
+function svcAbrir(preview, rotaId){
+  var app = document.getElementById('svc-app'); if(!app) return;
+  SVC.aberto = true; SVC.preview = !!preview; SVC.rotaFixa = rotaId || ''; SVC.tela = 'inicio'; SVC.parada = null;
+  app.classList.add('on'); document.body.style.overflow = 'hidden';
+  svcCarregar();
+}
+function svcFechar(){ var app = document.getElementById('svc-app'); SVC.aberto = false; app.classList.remove('on'); document.body.style.overflow = ''; }
+function svcToast(m){ var t = document.getElementById('svc-toast'); t.textContent = m; t.classList.add('on'); clearTimeout(svcToast._t); svcToast._t = setTimeout(function(){ t.classList.remove('on'); }, 3200); }
+function svcCarregar(){
+  SVC.carregando = true; svcRender();
+  return svGet('listRoutes').then(function(d){
+    SVC.carregando = false; SVC.hoje = d.hoje; SVC.papeis = d.papeis; SVC.origem = (d.config||{}).origem || '';
+    var me = svEmail();
+    SVC.rotas = d.rotas.filter(function(r){ return SVC.preview || String(r.responsavel_email).toLowerCase() === me; });
+    var info = {}; (SVC.rota ? SVC.rota.paradas : []).forEach(function(p){ if(p.loja) info[p.loja_id] = p.loja; });
+    SVC.rota = svcEscolherRota();
+    svcRender();
+  }).catch(function(e){ SVC.carregando = false; SVC.erro = e.message; svcRender(); });
+}
+function svcEscolherRota(){
+  var L = SVC.rotas;
+  if(SVC.rotaFixa){ var f = L.filter(function(r){ return r.rota_id===SVC.rotaFixa; })[0]; if(f) return f; }
+  var and = L.filter(function(r){ return r.status==='em_andamento'; })[0]; if(and) return and;
+  var pub = L.filter(function(r){ return r.status==='publicada' && r.data >= SVC.hoje; }).sort(function(a,b){ return a.data.localeCompare(b.data); })[0]; if(pub) return pub;
+  return L.filter(function(r){ return r.status==='publicada'; })[0] || null;
+}
+function svcIr(tela){ SVC.tela = tela; if(tela!=='mercado') SVC.parada = null; svcRender(); var b = document.getElementById('svc-body'); if(b) b.scrollTop = 0; }
+function svcProxima(r){ return (r ? r.paradas : []).filter(function(p){ return p.status==='a_visitar' || p.status==='em_andamento'; })[0] || null; }
+function svcSaudacao(){ var h = new Date().getHours(); return h < 12 ? 'Bom dia' : (h < 18 ? 'Boa tarde' : 'Boa noite'); }
+function svcDiaLongo(iso){ var n = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']; var p = String(iso).split('-'); return n[new Date(+p[0],+p[1]-1,+p[2]).getDay()]; }
+
+function svcRender(){
+  var app = document.getElementById('svc-app'); if(!app || !SVC.aberto) return;
+  var corpo = '', titulo = '', sticky = '';
+  if(SVC.carregando && !SVC.rotas.length) corpo = '<div class="svc-empty">Carregando sua rota…</div>';
+  else if(SVC.erro && !SVC.rotas.length){ corpo = '<div class="svc-empty">Sem conexão com o servidor.<br>' + svEsc(SVC.erro) + '<br><br><button class="svc-btn svc-ghost" onclick="SVC.erro=\'\';svcCarregar()">Tentar de novo</button></div>'; }
+  else if(SVC.tela==='inicio') corpo = svcTelaInicio();
+  else if(SVC.tela==='rota'){ titulo = 'Mercados da rota'; var x = svcTelaRota(); corpo = x[0]; sticky = x[1]; }
+  else if(SVC.tela==='mercado'){ titulo = 'Visita ao mercado'; var y = svcTelaMercado(); corpo = y[0]; sticky = y[1]; }
+  else if(SVC.tela==='visitas'){ titulo = 'Visitas'; corpo = svcTelaVisitas(); }
+  else if(SVC.tela==='pend'){ titulo = 'Pendências'; corpo = '<div class="svc-empty">⚠️<br><b>Pendências chegam na próxima etapa.</b><br>Quando a visita registrar um risco, a ação vai aparecer aqui com responsável e prazo.</div>'; }
+  var top = SVC.tela==='inicio'
+    ? '<div class="svc-top"><button class="svc-ic" onclick="svcMenu()" aria-label="Menu">☰</button><div class="svc-logo">Q FOOD<small>COMPANY</small></div><button class="svc-ic" onclick="svcCarregar()" aria-label="Atualizar">⟳</button></div>'
+    : '<div class="svc-top"><div class="svc-title"><button class="svc-ic" onclick="svcIr(SVC.tela===\'mercado\'?\'rota\':\'inicio\')" aria-label="Voltar">←</button>' + svEsc(titulo) + '</div><button class="svc-ic" onclick="svcCarregar()" aria-label="Atualizar">⟳</button></div>';
+  var nav = [['inicio','⌂','Início'],['rota','🗺','Rota'],['visitas','📋','Visitas'],['pend','⚠','Pendências'],['mais','⋯','Mais']].map(function(n){
+    var on = SVC.tela===n[0] || (n[0]==='rota' && SVC.tela==='mercado');
+    return '<button class="' + (on?'on':'') + '" onclick="' + (n[0]==='mais' ? 'svcMenu()' : 'svcIr(\'' + n[0] + '\')') + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
+  }).join('');
+  app.innerHTML = '<div class="svc-phone">' + (SVC.preview ? '<div class="svc-banner">Visualizando como gestão — as ações valem de verdade</div>' : '') + top +
+    '<div class="svc-body" id="svc-body">' + corpo + '</div>' + (sticky ? '<div class="svc-sticky">' + sticky + '</div>' : '') +
+    '<nav class="svc-nav">' + nav + '</nav><div class="svc-sheet" id="svc-sheet" onclick="if(event.target===this)svcFecharSheet()"><div class="svc-sheet-box" id="svc-sheet-box"></div></div><div class="svc-toast" id="svc-toast" role="status"></div></div>';
+}
+function svcTelaInicio(){
+  var r = SVC.rota, u = window.CURRENT_USER || {}, nome = (u.nome || svNomeEmail(svEmail())).split(' ')[0];
+  var h = '<div class="svc-hello"><div class="svc-av">👤</div><div><h2>' + svcSaudacao() + ', ' + svEsc(nome) + '</h2><div class="svc-sub">' +
+    (r ? (r.data===SVC.hoje ? svcDiaLongo(r.data) + ' de rota preventiva' : 'Próxima rota: ' + svcDiaLongo(r.data).toLowerCase() + ', ' + svDataBR(r.data).slice(0,5)) : 'Nenhuma rota publicada') + '</div></div></div>';
+  if(!r) return h + '<div class="svc-empty">🗺️<br>Você não tem rota publicada no momento.<br>Quando a gestão publicar, ela aparece aqui.</div>';
+  var feitas = r.paradas.filter(function(p){ return p.status==='concluida'; }).length;
+  var lib = r.liberado_por;
+  h += '<div class="svc-grid">' +
+    '<div class="svc-card"><div class="svc-i">📍</div><div class="svc-k">Cidade da rota</div><div class="svc-v">' + svEsc(r.cidade) + '</div></div>' +
+    '<div class="svc-card"><div class="svc-i">🏬</div><div class="svc-k">Mercados da rota</div><div class="svc-v">' + r.paradas.length + (feitas ? ' <span style="font-size:.8rem;color:#86EFAC">· ' + feitas + ' feito' + (feitas>1?'s':'') + '</span>' : '') + '</div></div>' +
+    '<div class="svc-card svc-red"><div class="svc-i">⚠️</div><div class="svc-k">Pendências críticas</div><div class="svc-v">—</div><div class="svc-k" style="margin-top:2px;font-size:.72rem">na próxima etapa</div></div>' +
+    '<div class="svc-card ' + (lib ? 'svc-ok' : '') + '"><div class="svc-i">🚚</div><div class="svc-k">Saída</div><div class="svc-v" style="font-size:1.02rem">' +
+      (lib ? 'Liberada ' + svHoraBR(r.liberado_em) + '<div class="svc-k" style="margin-top:2px">por ' + svEsc(svNomeEmail(r.liberado_por)) + (r.liberacao_excecao ? ' (exceção)' : '') + '</div>' : 'Após o carregamento<div class="svc-k" style="margin-top:2px">aguardando liberação</div>') + '</div></div></div>';
+  if(r.status==='publicada'){
+    h += '<button class="svc-btn" ' + (lib ? '' : 'disabled') + ' onclick="svcIniciar()">▶ Iniciar rota</button>';
+    if(!lib) h += '<div class="svc-why">A expedição libera a saída quando o carregamento terminar.</div>';
+    else if(r.data !== SVC.hoje) h += '<div class="svc-why">Atenção: esta rota é de ' + svDataBR(r.data) + '.</div>';
+  } else if(r.status==='em_andamento') h += '<button class="svc-btn" onclick="svcIr(\'rota\')">▶ Continuar rota</button>';
+  else if(r.status==='concluida') h += '<button class="svc-btn svc-green" disabled>✓ Rota concluída</button>';
+  var prox = svcProxima(r);
+  h += '<div class="svc-card" onclick="svcIr(\'rota\')" style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><b>🧭 Minha rota</b><span>›</span></div>' +
+    '<div class="svc-route"><div class="svc-pt"><small>Origem</small>' + svEsc(SVC.origem || r.origem) + '</div>' +
+    (prox ? '<div class="svc-pt svc-end"><small>Próximo mercado</small>' + svEsc((prox.loja||{}).fantasia || prox.loja_id) + ' <span class="svc-chip">' + prox.ordem + 'º da rota</span></div>' : '<div class="svc-pt svc-end"><small>Próximo mercado</small>Todos registrados</div>') + '</div></div>';
+  if(r.obs) h += '<div class="svc-note">📝 ' + svEsc(r.obs) + '</div>';
+  return h;
+}
+function svcTelaRota(){
+  var r = SVC.rota;
+  if(!r) return ['<div class="svc-empty">Nenhuma rota publicada.</div>', ''];
+  var lojas = r.paradas.map(function(p){ return p.loja || {}; });
+  var link = svMapsRota(SVC.origem || r.origem, lojas.filter(function(l){ return l.endereco; }));
+  var h = '<div class="svc-sum"><span>🗺 Rota: <b>' + svEsc(r.cidade) + '</b></span><span>' + r.paradas.length + ' mercados</span></div>';
+  if(link) h += '<a class="svc-btn svc-ghost" style="text-decoration:none" href="' + link + '" target="_blank" rel="noopener">🗺️ Abrir rota no Google Maps</a>';
+  r.paradas.forEach(function(p){
+    var l = p.loja || {}, st = SV_PAR_ST[p.status] || [p.status,''];
+    var cls = p.status==='concluida' ? 'done' : (p.status==='nao_realizada' || p.status==='reagendada' ? 'skip' : '');
+    h += '<div class="svc-mk" onclick="svcAbrirMercado(\'' + p.parada_id + '\')"><span class="svc-num ' + cls + '">' + p.ordem + '</span><div class="svc-g"><b>' + svEsc(l.fantasia || p.loja_id) + '</b>' +
+      '<small>Histórico de devoluções: ' + svBRL0(p.snapshot_total) + (p.snapshot_peso_cidade != null ? ' · ' + Number(p.snapshot_peso_cidade).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}) + '% da cidade' : '') + '</small>' +
+      (p.motivo ? '<small style="display:block;color:#FCA5A5">' + svEsc(p.motivo) + '</small>' : '') + '</div><span class="svc-chip ' + st[1] + '">' + st[0] + '</span><span style="color:#8C93A1">›</span></div>';
+  });
+  var pend = r.paradas.filter(function(p){ return p.status==='a_visitar' || p.status==='em_andamento'; });
+  var sticky = '';
+  if(r.status==='em_andamento' && !pend.length) sticky = '<button class="svc-btn" onclick="svcEncerrar()">✓ Encerrar rota</button>';
+  else if(pend.length) sticky = '<button class="svc-btn" onclick="svcAbrirMercado(\'' + pend[0].parada_id + '\')">🏬 Abrir mercado · ' + pend[0].ordem + 'º</button>';
+  return [h, sticky];
+}
+function svcAbrirMercado(pid){
+  var p = SVC.rota.paradas.filter(function(x){ return x.parada_id===pid; })[0]; if(!p) return;
+  SVC.parada = p; SVC.radarAba = 'recomendados'; SVC.tela = 'mercado'; svcRender();
+  var b = document.getElementById('svc-body'); if(b) b.scrollTop = 0;
+  if(!SVC.radar[p.loja_id]){
+    svGet('getRiskRadar', { loja_id:p.loja_id, meses:0 }).then(function(d){ SVC.radar[p.loja_id] = d; if(SVC.parada===p) svcRender(); })
+      .catch(function(e){ SVC.radar[p.loja_id] = { erro: e.message }; if(SVC.parada===p) svcRender(); });
+  }
+}
+function svcTelaMercado(){
+  var r = SVC.rota, p = SVC.parada, l = p.loja || {}, st = SV_PAR_ST[p.status] || [p.status,''];
+  var h = '<div class="svc-card" style="display:flex;gap:12px;align-items:center"><div style="font-size:2rem">🏬</div><div style="flex:1;min-width:0"><b style="font-size:1.1rem">' + svEsc(l.fantasia || p.loja_id) + '</b>' +
+    '<div class="svc-k">' + svEsc(l.cidade||'') + ' · ' + p.ordem + 'º da rota</div><div class="svc-k">' + svEsc(svEnderecoCompleto(l)) + '</div></div><span class="svc-chip ' + st[1] + '">' + st[0] + '</span></div>';
+  if(l.endereco) h += '<a class="svc-btn svc-ghost" style="text-decoration:none;margin-top:10px" href="' + svMapsLink(l) + '" target="_blank" rel="noopener">🧭 Navegar até o mercado</a>' +
+    (svEnderecoIncerto(l) ? '<div class="svc-why">Endereço sem número no cadastro: a busca é pelo nome e bairro. Confira antes de sair.</div>' : '');
+  h += '<div class="svc-sum"><span>Histórico de devoluções</span><b>' + svBRL(p.snapshot_total) + '</b></div>';
+  h += '<div class="svc-sec">📦 Produtos para conferir</div><div class="svc-note">Histórico de devoluções — <b>não</b> indica vencimento. Confira validade, exposição e estoque desses itens primeiro.</div>';
+  var rd = SVC.radar[p.loja_id];
+  if(!rd) h += '<div class="svc-empty">Carregando produtos…</div>';
+  else if(rd.erro) h += '<div class="svc-empty">Não foi possível carregar: ' + svEsc(rd.erro) + '</div>';
+  else {
+    h += '<div class="svc-seg">' + [['recomendados','Prioritários'],['loja','Nesta loja'],['rede','Nesta rede']].map(function(a){ return '<button class="' + (SVC.radarAba===a[0]?'on':'') + '" onclick="SVC.radarAba=\'' + a[0] + '\';svcRender()">' + a[1] + '</button>'; }).join('') + '</div>';
+    var lista = SVC.radarAba==='recomendados' ? rd.recomendados : (rd[SVC.radarAba]||[]).slice(0, 10);
+    if(!lista.length) h += '<div class="svc-empty">' + (SVC.radarAba==='loja' ? 'Sem devoluções nesta loja. Sem histórico não é sem risco: confira os da rede.' : 'Nada aqui.') + '</div>';
+    lista.forEach(function(x, i){
+      var valor = SVC.radarAba==='recomendados' ? (x.totalLoja ? 'Loja ' + svBRL0(x.totalLoja) + ' · ' : '') + 'Rede ' + svBRL0(x.totalRede) : svBRL0(x.total) + ' · ' + x.mesesComRetorno + ' meses';
+      h += '<div class="svc-prod"><b>' + (i+1) + '. ' + svEsc(x.nome) + '</b><div class="svc-row"><span>' + (x.codigo ? 'Cód. ' + svEsc(x.codigo) : 'código a conciliar') + ' · ' + svEsc(x.industria) + '</span><span>' + valor + '</span></div>' +
+        (SVC.radarAba==='recomendados' ? '<div class="svc-row"><span class="svc-chip ' + (x.presencaConfirmada ? 'red' : '') + '">' + svEsc(x.motivo) + '</span><span>últ. ' + svMes(x.ultimoMes) + '</span></div>' : '') + '</div>';
+    });
+  }
+  h += '<div class="svc-note">📋 Checklist, lotes, validades e fotos entram na próxima etapa. Por enquanto, registre só se a visita foi feita.</div>';
+  var sticky = '';
+  if(r.status==='em_andamento' && (p.status==='a_visitar' || p.status==='em_andamento'))
+    sticky = '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px"><button class="svc-btn svc-ghost" style="margin:0" onclick="svcNaoRealizada()">Não realizada</button><button class="svc-btn" style="margin:0" onclick="svcVisitado()">✓ Visitado</button></div>';
+  else if(r.status==='em_andamento') sticky = '<button class="svc-btn svc-ghost" onclick="svcParada(\'a_visitar\',\'\')">↺ Desfazer registro</button>';
+  else if(r.status==='publicada') h += '<div class="svc-why">Inicie a rota na tela Início para registrar as visitas.</div>';
+  return [h, sticky];
+}
+function svcTelaVisitas(){
+  var r = SVC.rota;
+  var feitas = r ? r.paradas.filter(function(p){ return p.status!=='a_visitar'; }) : [];
+  var h = '<div class="svc-note">O registro completo da visita (checklist, lotes, fotos e fechamento) chega na próxima etapa.</div>';
+  if(!feitas.length) return h + '<div class="svc-empty">Nenhuma parada registrada ainda.</div>';
+  feitas.forEach(function(p){ var st = SV_PAR_ST[p.status]||[p.status,'']; h += '<div class="svc-mk" onclick="svcAbrirMercado(\'' + p.parada_id + '\')"><span class="svc-num ' + (p.status==='concluida'?'done':'skip') + '">' + p.ordem + '</span><div class="svc-g"><b>' + svEsc((p.loja||{}).fantasia||p.loja_id) + '</b><small>' + svHoraBR(p.atualizado_em) + (p.motivo ? ' · ' + svEsc(p.motivo) : '') + '</small></div><span class="svc-chip ' + st[1] + '">' + st[0] + '</span></div>'; });
+  return h;
+}
+// ─── ações do campo ───
+function svcRecarregarRota(rotaNova){
+  var info = {}; SVC.rota.paradas.forEach(function(p){ info[p.loja_id] = p.loja; });
+  rotaNova.paradas.forEach(function(p){ if(!p.loja) p.loja = info[p.loja_id]; });
+  SVC.rotas = SVC.rotas.map(function(r){ return r.rota_id===rotaNova.rota_id ? rotaNova : r; });
+  SVC.rota = rotaNova;
+}
+function svcIniciar(){
+  var r = SVC.rota;
+  svPost('setRouteStatus', { rota_id:r.rota_id, acao:'iniciar', versao:r.versao }).then(function(nova){
+    svcRecarregarRota(nova); svcToast('Rota iniciada. Boa visita!'); svcIr('rota');
+  }).catch(function(e){ svcToast(e.message); if(e.resp && e.resp.conflito) svcCarregar(); });
+}
+function svcVisitado(){ svcParada('concluida', ''); }
+function svcParada(status, motivo){
+  var p = SVC.parada;
+  svPost('setStopStatus', { parada_id:p.parada_id, status:status, motivo:motivo }).then(function(res){
+    p.status = res.status; p.motivo = res.motivo; p.atualizado_em = res.atualizado_em;
+    svcFecharSheet();
+    var prox = svcProxima(SVC.rota);
+    svcToast(status==='concluida' ? '✓ ' + ((p.loja||{}).fantasia||'Mercado') + ' registrado' : (status==='a_visitar' ? 'Registro desfeito' : 'Registrado: ' + motivo));
+    if(status!=='a_visitar'){ if(prox) svcAbrirMercado(prox.parada_id); else svcIr('rota'); } else svcRender();
+  }).catch(function(e){ svcToast('Não salvou: ' + e.message); });
+}
+function svcNaoRealizada(){
+  var box = document.getElementById('svc-sheet-box');
+  box.innerHTML = '<h3>Por que não foi realizada?</h3>' +
+    ['Loja fechada','Gerente/responsável ausente','Sem acesso à loja','Tempo insuficiente','Outro'].map(function(m, i){ return '<label class="svc-opt"><input type="radio" name="svc-mot" value="' + m + '"' + (i===0?' checked':'') + '>' + m + '</label>'; }).join('') +
+    '<textarea class="svc-ta" id="svc-mot-txt" placeholder="Detalhe (obrigatório se “Outro”)"></textarea>' +
+    '<label class="svc-opt" style="margin-top:10px"><input type="checkbox" id="svc-reag"> Reagendar esta loja para a próxima rota</label>' +
+    '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:10px"><button class="svc-btn svc-ghost" style="margin:0" onclick="svcFecharSheet()">Voltar</button><button class="svc-btn" style="margin:0" onclick="svcConfirmarNao()">Registrar</button></div>';
+  document.getElementById('svc-sheet').classList.add('on');
+}
+function svcConfirmarNao(){
+  var sel = document.querySelector('input[name=svc-mot]:checked'), txt = document.getElementById('svc-mot-txt').value.trim();
+  var motivo = sel ? sel.value : ''; if(motivo==='Outro'){ if(!txt){ svcToast('Descreva o motivo.'); return; } motivo = txt; } else if(txt) motivo += ' — ' + txt;
+  svcParada(document.getElementById('svc-reag').checked ? 'reagendada' : 'nao_realizada', motivo);
+}
+function svcFecharSheet(){ var s = document.getElementById('svc-sheet'); if(s) s.classList.remove('on'); }
+function svcEncerrar(){
+  var r = SVC.rota, f = r.paradas.filter(function(p){ return p.status==='concluida'; }).length;
+  if(!confirm('Encerrar a rota? ' + f + ' de ' + r.paradas.length + ' mercados visitados.')) return;
+  svPost('setRouteStatus', { rota_id:r.rota_id, acao:'concluir', versao:r.versao }).then(function(nova){ svcRecarregarRota(nova); svcToast('Rota encerrada. Obrigado!'); svcIr('inicio'); })
+    .catch(function(e){ svcToast(e.message); if(e.resp && e.resp.conflito) svcCarregar(); });
+}
+function svcMenu(){
+  var box = document.getElementById('svc-sheet-box');
+  box.innerHTML = '<h3>Menu</h3><div class="svc-opt" onclick="svcFecharSheet();svcCarregar()">⟳ Atualizar rota</div>' +
+    '<div class="svc-opt" onclick="svcFecharSheet();svcFechar()">🖥️ Abrir painel completo</div>' +
+    '<div class="svc-opt" onclick="location.href=\'Index_Menu.html\'">↩ Menu principal</div>' +
+    '<button class="svc-btn svc-ghost" onclick="svcFecharSheet()">Fechar</button>';
+  document.getElementById('svc-sheet').classList.add('on');
+}
+
+// ─── abre sozinho para quem é de campo (ou com ?campo=1) ───
+(function(){
+  function iniciar(){
+    if(!document.getElementById('svc-app')){ var d = document.createElement('div'); d.id = 'svc-app'; d.setAttribute('role','application'); document.body.appendChild(d); }
+    var q = String(location.search || '');
+    if(/[?&]campo=1/.test(q)){ svcAbrir(false); return; }
+    if(/[?&]painel=1/.test(q) || !svEmail()) return;
+    svGet('whoami').then(function(p){ if(p && p.campo && !p.gestao) svcAbrir(false); }).catch(function(){});
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
+</script>
+
+<div id="svc-app" role="application"></div>
 </body>
 </html>
