@@ -7147,7 +7147,8 @@ function svEnderecoCompleto(l){ return [l.endereco, l.bairro, l.cidade, l.uf || 
 function svEnderecoIncerto(l){ return !/\d/.test(String(l.endereco||'')) || /S\/?N/i.test(String(l.endereco||'')); }
 /** Nome sem o número interno: "EXTRABOM (201 ITAPOA)" → "EXTRABOM ITAPOA" (busca pelo comércio no Maps). */
 function svNomeBusca(f){ return String(f||'').replace(/\(([^)]*)\)/g, function(m, d){ return ' ' + d.replace(/^\s*\d+\s*/, '') + ' '; }).replace(/^\d+\s+/, '').replace(/\s+/g,' ').trim(); }
-function svPonto(l){ return l.lat && l.lng ? l.lat + ',' + l.lng : (svNomeBusca(l.fantasia) + ', ' + l.bairro + ', ' + l.cidade + ', ES'); }
+function svGeoBoa(l){ return !!(l.lat && l.lng && l.geoPrecisao !== 'aproximada'); }
+function svPonto(l){ return svGeoBoa(l) ? l.lat + ',' + l.lng : (svNomeBusca(l.fantasia) + ', ' + l.bairro + ', ' + l.cidade + ', ES'); }
 /** Navegar até a loja: coordenada quando existe; senão busca pelo nome do mercado (o endereço do cadastro falha no Maps). */
 function svMapsLink(l){ return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(svPonto(l)); }
 function svMapsRota(origem, lojas, base){
@@ -7444,7 +7445,7 @@ function svcTelaMercado(){
   var h = '<div class="svc-card" style="display:flex;gap:12px;align-items:center"><div style="font-size:2rem">🏬</div><div style="flex:1;min-width:0"><b style="font-size:1.1rem">' + svEsc(l.fantasia || p.loja_id) + '</b>' +
     '<div class="svc-k">' + svEsc(l.cidade||'') + ' · ' + p.ordem + 'º da rota</div><div class="svc-k">' + svEsc(svEnderecoCompleto(l)) + '</div></div><span class="svc-chip ' + st[1] + '">' + st[0] + '</span></div>';
   h += '<a class="svc-btn svc-ghost" style="text-decoration:none;margin-top:10px" href="' + svMapsLink(l) + '" target="_blank" rel="noopener">🧭 Navegar até o mercado</a>' +
-    (l.lat ? '' : '<div class="svc-why">Loja ainda sem localização: o Maps busca pelo nome. Ao chegar, toque em “Salvar localização”.</div>');
+    (svGeoBoa(l) ? '' : '<div class="svc-why">' + (l.lat ? 'Localização aproximada' : 'Loja ainda sem localização') + ': o Maps busca pelo nome do mercado. Ao chegar, toque em “Salvar localização”.</div>');
   h += '<div class="svc-sum"><span>Histórico de devoluções</span><b>' + svBRL(p.snapshot_total) + '</b></div>';
   h += '<div class="svc-sec">📦 Produtos para conferir</div><div class="svc-note">Histórico de devoluções — <b>não</b> indica vencimento. Confira validade, exposição e estoque desses itens primeiro.</div>';
   var rd = SVC.radar[p.loja_id];
@@ -7565,7 +7566,7 @@ function svcTelaMontar(){
     var on = M.sel.indexOf(l.id) >= 0, pos = M.sel.indexOf(l.id) + 1;
     h += '<div class="svc-mk" onclick="svcToggle(\'' + l.id + '\')" style="' + (on ? 'border-color:#E11D2A;background:#1E1416' : '') + '">' +
       '<span class="svc-num" style="' + (on ? '' : 'background:#2A303C;color:#8C93A1') + '">' + (on ? '✓' : '') + '</span>' +
-      '<div class="svc-g"><b>' + svEsc(l.fantasia) + '</b><small>' + svEsc(l.bairro) + ' · ' + svBRL0(l.total) + ' em devoluções' + (l.lat ? '' : ' · 📍 sem localização') + '</small></div>' +
+      '<div class="svc-g"><b>' + svEsc(l.fantasia) + '</b><small>' + svEsc(l.bairro) + ' · ' + svBRL0(l.total) + ' em devoluções' + (svGeoBoa(l) ? '' : ' · 📍 conferir localização') + '</small></div>' +
       '<span class="svc-chip" title="Prioridade">' + l._prio + '</span></div>';
   });
   var n = M.sel.length;
