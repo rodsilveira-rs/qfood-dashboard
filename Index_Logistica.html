@@ -501,6 +501,10 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
         Supermercados
       </a>
+      <a class="v2-nav-item" data-view="supervisao" onclick="v2Show('supervisao')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        Supervisão
+      </a>
       <a class="v2-nav-item" data-view="analises" onclick="v2Show('analises')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         Análises
@@ -644,6 +648,45 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
       </div>
 
       <!-- ═══════════ VIEW: ANÁLISES ═══════════ -->
+      <div id="v2-view-supervisao" class="v2-view" style="display:none">
+    <div id="sup-panel-supervisao">
+      <div class="sec">Supervisão de varejo · histórico de devoluções</div>
+      <div class="sv-tabs" role="tablist">
+        <button class="sv-tab on" data-sv="lojas" onclick="svMostrarTela('lojas')">🏬 Lojas</button>
+        <button class="sv-tab" data-sv="rotas" onclick="svMostrarTela('rotas')">🗺️ Rotas</button>
+        <button class="sv-tab" onclick="svcAbrir(true)">📱 Tela do Gean</button>
+        <span style="flex:1"></span>
+        <button class="sv-tab" onclick="SV_STATE.dados=null;SV_STATE.radar.dados=null;SV_STATE.conc.dados=null;SV_STATE.rotas.lista=null;svRefresh()" title="Recarregar do servidor">🔄</button>
+      </div>
+      <div id="sv-tela-lojas">
+        <div class="sv-kpis" id="sv-kpis"></div>
+        <div class="sv-filters">
+          <select id="sv-f-cidade" aria-label="Cidade"></select>
+          <select id="sv-f-rede" aria-label="Rede"></select>
+          <select id="sv-f-setor" aria-label="Setor"></select>
+          <select id="sv-f-sit" aria-label="Situação">
+            <option value="">Ativas e pausadas</option><option value="ativa">Só ativas</option><option value="pausada">Só pausadas</option><option value="inativa">Só inativas</option>
+          </select>
+          <select id="sv-f-ordem" aria-label="Ordenar">
+            <option value="prio">Ordem: prioridade sugerida</option><option value="total">Ordem: devolução histórica</option><option value="recente">Ordem: últimos 3 meses fechados</option>
+            <option value="freq">Ordem: frequência</option><option value="qtde">Ordem: quantidade</option><option value="nome">Ordem: nome</option>
+          </select>
+          <input type="search" id="sv-f-busca" placeholder="Buscar loja, ID ou bairro">
+          <label class="sv-chk"><input type="checkbox" id="sv-f-inativas"> Exibir inativas</label>
+        </div>
+        <div class="sv-meta" id="sv-lojas-meta"></div>
+        <div id="sv-lojas-list"></div>
+        <div class="sv-sel-bar" id="sv-sel-bar"></div>
+      </div>
+      <div id="sv-tela-radar" style="display:none"></div>
+      <div id="sv-tela-rotas" style="display:none"></div>
+      <div id="sv-tela-conc" style="display:none"></div>
+      <span id="sv-conc-badge" hidden></span>
+      <div class="sv-modal" id="sv-modal" onclick="if(event.target===this)svFecharModal()"></div>
+      <div class="sv-toast" id="sv-toast" role="status"></div>
+    </div>
+      </div>
+
       <div id="v2-view-analises" class="v2-view">
         <!-- Cabeçalho -->
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:20px">
@@ -1205,7 +1248,6 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
       <button class="sup-pill active" data-sup-panel="visitas" onclick="supTrocarPainel('visitas',event)">📸 Visitas Promotoras</button>
       <button class="sup-pill"        data-sup-panel="validades" onclick="supTrocarPainel('validades',event)">📅 Validades</button>
       <button class="sup-pill"        data-sup-panel="entregas" onclick="supTrocarPainel('entregas',event)">🚚 Agendamento Entregas</button>
-      <button class="sup-pill"        data-sup-panel="supervisao" onclick="supTrocarPainel('supervisao',event)">🧭 Supervisão de Varejo</button>
     </div>
 
     <!-- ═══════════ PAINEL 1: VISITAS PROMOTORAS ═══════════ -->
@@ -1259,44 +1301,6 @@ body.v2-body #v2-shell{ display: grid !important; grid-template-columns: 250px 1
           <tbody></tbody>
         </table>
       </div>
-    </div>
-
-    <!-- ═══════════ PAINEL 4: SUPERVISÃO DE VAREJO (sv) ═══════════ -->
-    <div id="sup-panel-supervisao" class="sup-panel" style="display:none">
-      <div class="sec">Supervisão de varejo · histórico de devoluções</div>
-      <div class="sv-tabs" role="tablist">
-        <button class="sv-tab on" data-sv="lojas" onclick="svMostrarTela('lojas')">🏬 Lojas</button>
-        <button class="sv-tab" data-sv="radar" onclick="svMostrarTela('radar')">🎯 Radar de produtos</button>
-        <button class="sv-tab" data-sv="rotas" onclick="svMostrarTela('rotas')">🗺️ Rotas</button>
-        <button class="sv-tab" data-sv="conc" onclick="svMostrarTela('conc')">🔗 Conciliação <span class="sv-badge sv-b-warn" id="sv-conc-badge">…</span></button>
-        <span style="flex:1"></span>
-        <button class="sv-tab" onclick="SV_STATE.radar.dados=null;SV_STATE.conc.dados=null;SV_STATE.rotas.lista=null;svRefresh()" title="Recarregar do servidor">🔄</button>
-      </div>
-      <div id="sv-tela-lojas">
-        <div class="sv-kpis" id="sv-kpis"></div>
-        <div class="sv-filters">
-          <select id="sv-f-cidade" aria-label="Cidade"></select>
-          <select id="sv-f-rede" aria-label="Rede"></select>
-          <select id="sv-f-setor" aria-label="Setor"></select>
-          <select id="sv-f-sit" aria-label="Situação">
-            <option value="">Ativas e pausadas</option><option value="ativa">Só ativas</option><option value="pausada">Só pausadas</option><option value="inativa">Só inativas</option>
-          </select>
-          <select id="sv-f-ordem" aria-label="Ordenar">
-            <option value="prio">Ordem: prioridade sugerida</option><option value="total">Ordem: devolução histórica</option><option value="recente">Ordem: últimos 3 meses fechados</option>
-            <option value="freq">Ordem: frequência</option><option value="qtde">Ordem: quantidade</option><option value="nome">Ordem: nome</option>
-          </select>
-          <input type="search" id="sv-f-busca" placeholder="Buscar loja, ID ou bairro">
-          <label class="sv-chk"><input type="checkbox" id="sv-f-inativas"> Exibir inativas</label>
-        </div>
-        <div class="sv-meta" id="sv-lojas-meta"></div>
-        <div id="sv-lojas-list"></div>
-        <div class="sv-sel-bar" id="sv-sel-bar"></div>
-      </div>
-      <div id="sv-tela-radar" style="display:none"></div>
-      <div id="sv-tela-rotas" style="display:none"></div>
-      <div id="sv-tela-conc" style="display:none"></div>
-      <div class="sv-modal" id="sv-modal" onclick="if(event.target===this)svFecharModal()"></div>
-      <div class="sv-toast" id="sv-toast" role="status"></div>
     </div>
 
     <!-- ═══════════ PAINEL 3: AGENDAMENTO ENTREGAS ═══════════ -->
@@ -3001,7 +3005,6 @@ function supTrocarPainel(nome, ev){
   if (nome === 'visitas')   supCarregarVisitas();
   if (nome === 'validades') supCarregarValidades();
   if (nome === 'entregas')  supCarregarEntregas();
-  if (nome === 'supervisao' && typeof svInit === 'function') svInit();
 }
 
 // Chamada pelo logShowTab quando o usuário entra na aba Supermercados
@@ -6836,7 +6839,7 @@ function svRenderLojas(){
     html += '<div class="sv-row' + (l.situacao!=='ativa'?' sv-off':'') + '">' +
       '<div class="sv-c-chk"><input type="checkbox" aria-label="Selecionar ' + svEsc(l.fantasia) + '" ' + (sel?'checked':'') + ' onchange="svSelecionar(\'' + svEsc(l.id) + '\', this.checked)"></div>' +
       '<div class="sv-n sv-c-n">' + (i+1) + '</div>' +
-      '<div class="sv-c-nome"><div class="sv-nome">' + svEsc(l.fantasia) + '</div><div class="sv-sub">ID ' + svEsc(l.id) + ' · ' + svEsc(l.rede ? l.rede.replace(/^GRUPO /,'') : 'independente') + ' · ' + svEsc(l.endereco) + ' · ' + svEsc(l.bairro) + ' · ' + svEsc(l.cidade) + '</div><div class="sv-acts sv-acts-d">' + acts + '</div></div>' +
+      '<div class="sv-c-nome"><div class="sv-nome">' + svEsc(l.fantasia) + '</div><div class="sv-sub">ID ' + svEsc(l.id) + ' · ' + svEsc(l.rede ? l.rede.replace(/^GRUPO /,'') : 'independente') + ' · ' + svEsc(l.endereco) + ' · ' + svEsc(l.bairro) + ' · ' + svEsc(l.cidade) + (l.lat ? '' : ' · <span class="sv-badge sv-b-warn" title="Rode SV_geocodificarLojas no Apps Script ou salve pelo GPS na visita">📍 sem localização</span>') + '</div><div class="sv-acts sv-acts-d">' + acts + '</div></div>' +
       '<div class="sv-num"><span class="sv-lbl-m">Histórico</span>' + svBRL(l.total) + '<div class="sv-sub">' + (l.ultimoMes ? 'última ' + svMes(l.ultimoMes) : 'sem devolução') + '</div></div>' +
       '<div class="sv-num"><span class="sv-lbl-m">Últ. 3 meses</span>' + svBRL(l.recente) + '</div>' +
       '<div class="sv-num" title="Loja ÷ ' + svBRL(l.totalCidade) + ' da cidade"><span class="sv-lbl-m">Peso cidade</span>' + svPct(l.pesoCidade) + '</div>' +
@@ -7008,7 +7011,7 @@ function svRenderConc(){
   var d = SV_STATE.conc.dados, box = document.getElementById('sv-tela-conc');
   var pode = d.podeEditar;
   var tot = d.nomes.reduce(function(s,n){ return s + n.total; }, 0);
-  var html = '<div class="sv-note">Nomes do histórico que não batem com nenhuma loja do cadastro (BASE_PDV). O valor deles <b>continua no total geral</b> como “não conciliado”. Escolha a loja certa ou marque “não é supermercado”.' + (pode ? '' : ' <b>Só a gestão pode conciliar.</b>') + '</div>' +
+  var html = '<div class="sv-filters"><button class="sv-btn sv-btn-sm" onclick="svMostrarTela(\'lojas\')">← Lojas</button></div><div class="sv-note">Nomes do histórico que não batem com nenhuma loja do cadastro (BASE_PDV). O valor deles <b>continua no total geral</b> como “não conciliado”. Escolha a loja certa ou marque “não é supermercado”.' + (pode ? '' : ' <b>Só a gestão pode conciliar.</b>') + '</div>' +
     '<div class="sv-meta">' + d.nomes.length + ' nomes · ' + svBRL(tot) + ' a conciliar</div>';
   if(!d.nomes.length){ box.innerHTML = html + '<div class="sv-empty">✅ Tudo conciliado.</div>'; return; }
   var opts = d.lojas.slice().sort(function(a,b){ return a.fantasia.localeCompare(b.fantasia); }).map(function(l){ return '<option value="' + svEsc(l.id) + '">' + svEsc(l.fantasia) + ' · ' + svEsc(l.cidade) + ' (' + svEsc(l.id) + ')</option>'; }).join('');
@@ -7142,16 +7145,48 @@ function svHoraBR(iso){ var m = String(iso||'').match(/T(\d{2}:\d{2})/); return 
 function svNomeEmail(e){ e = String(e||''); var n = e.split('@')[0].split('.')[0]; return n ? n.charAt(0).toUpperCase() + n.slice(1) : e; }
 function svEnderecoCompleto(l){ return [l.endereco, l.bairro, l.cidade, l.uf || 'ES'].filter(Boolean).join(', '); }
 function svEnderecoIncerto(l){ return !/\d/.test(String(l.endereco||'')) || /S\/?N/i.test(String(l.endereco||'')); }
-function svMapsLink(l){
-  var q = svEnderecoIncerto(l) ? (l.fantasia + ', ' + l.bairro + ', ' + l.cidade + ', ES') : svEnderecoCompleto(l);
-  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
-}
-function svMapsRota(origem, lojas){
+/** Nome sem o número interno: "EXTRABOM (201 ITAPOA)" → "EXTRABOM ITAPOA" (busca pelo comércio no Maps). */
+function svNomeBusca(f){ return String(f||'').replace(/\(([^)]*)\)/g, function(m, d){ return ' ' + d.replace(/^\s*\d+\s*/, '') + ' '; }).replace(/^\d+\s+/, '').replace(/\s+/g,' ').trim(); }
+function svPonto(l){ return l.lat && l.lng ? l.lat + ',' + l.lng : (svNomeBusca(l.fantasia) + ', ' + l.bairro + ', ' + l.cidade + ', ES'); }
+/** Navegar até a loja: coordenada quando existe; senão busca pelo nome do mercado (o endereço do cadastro falha no Maps). */
+function svMapsLink(l){ return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(svPonto(l)); }
+function svMapsRota(origem, lojas, base){
   if(!lojas.length) return '';
   var dest = lojas[lojas.length-1], ways = lojas.slice(0,-1);
-  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(origem) +
-    '&destination=' + encodeURIComponent(svEnderecoCompleto(dest)) +
-    (ways.length ? '&waypoints=' + encodeURIComponent(ways.map(svEnderecoCompleto).join('|')) : '');
+  var orig = base && base.lat ? base.lat + ',' + base.lng : origem;
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(orig) +
+    '&destination=' + encodeURIComponent(svPonto(dest)) +
+    (ways.length ? '&waypoints=' + encodeURIComponent(ways.map(svPonto).join('|')) : '');
+}
+/** Distância em linha reta (km) — só para ordenar, nunca exibida como trajeto. */
+function svKm(a, b){ var R = 6371, r = Math.PI/180, dLa = (b.lat-a.lat)*r, dLo = (b.lng-a.lng)*r; var x = Math.sin(dLa/2)*Math.sin(dLa/2) + Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)*Math.sin(dLo/2); return 2*R*Math.asin(Math.sqrt(x)); }
+/**
+ * Ordena a rota saindo da base e voltando a ela pelo menor percurso (linha reta).
+ * Até 8 lojas testa todas as ordens; acima disso, vai sempre para a mais próxima.
+ * Lojas sem localização vão ao fim, na ordem escolhida.
+ */
+function svOrdenarProximidade(base, lojas){
+  var com = lojas.filter(function(l){ return l.lat && l.lng; }), sem = lojas.filter(function(l){ return !(l.lat && l.lng); });
+  var temBase = base && base.lat;
+  if(temBase && com.length >= 2 && com.length <= 8){
+    var melhor = null, melhorD = Infinity, n = com.length, usado = [], seq = [];
+    (function busca(d){
+      if(d >= melhorD) return;
+      if(seq.length === n){ var tot = d + svKm(com[seq[n-1]], base); if(tot < melhorD - 1e-9){ melhorD = tot; melhor = seq.slice(); } return; }
+      for(var i = 0; i < n; i++){ if(usado[i]) continue; var de = seq.length ? com[seq[seq.length-1]] : base; usado[i] = true; seq.push(i); busca(d + svKm(de, com[i])); seq.pop(); usado[i] = false; }
+    })(0);
+    var ord = melhor.map(function(i){ return com[i]; });
+    // o circuito vale nos dois sentidos: começa pela ponta mais perto da base
+    if(svKm(base, ord[ord.length-1]) < svKm(base, ord[0]) - 1e-9) ord.reverse();
+    return ord.concat(sem);
+  }
+  var atual = temBase ? base : (com[0] || null), out = [];
+  while(com.length){
+    var mi = 0, md = Infinity;
+    com.forEach(function(l, i){ var d = svKm(atual, l); if(d < md){ md = d; mi = i; } });
+    atual = com[mi]; out.push(com.splice(mi,1)[0]);
+  }
+  return out.concat(sem);
 }
 
 function svCarregarRotas(){
@@ -7226,7 +7261,7 @@ function svRenderEditor(){
   var cand = daCidade.filter(function(l){ return l.situacao==='ativa'; });
   svPrioridade(cand, (D.config||{}).pesos);
   cand.sort(function(a,b){ return b._prio - a._prio || b.total - a.total; });
-  if(E.sugerir){ E.paradas = cand.slice(0, (R.config.paradas_max||4)).map(function(l){ return l.id; }); E.sugerir = false; }
+  if(E.sugerir){ E.paradas = svOrdenarProximidade({ lat:R.config.base_lat, lng:R.config.base_lng }, cand.slice(0, (R.config.paradas_max||4))).map(function(l){ return l.id; }); E.sugerir = false; }
   var sel = E.paradas.map(function(id){ return porId[id]; }).filter(Boolean);
   var totCid = daCidade.reduce(function(s,l){ return s + l.total; }, 0);
   var totSel = sel.reduce(function(s,l){ return s + (svNorm(l.cidade)===svNorm(E.cidade) ? l.total : 0); }, 0);
@@ -7261,7 +7296,8 @@ function svRenderEditor(){
       '<button class="sv-mini" title="Descer" ' + (i===sel.length-1?'disabled':'') + ' onclick="svEdMover(' + i + ',1)">↓</button>' +
       '<button class="sv-mini" title="Remover" onclick="svEdToggle(\'' + l.id + '\',false)">✕</button></div>';
   });
-  var link = svMapsRota(R.config.origem||'', sel);
+  var link = svMapsRota(R.config.origem||'', sel, { lat:R.config.base_lat, lng:R.config.base_lng });
+  if(sel.length > 1) html += '<div style="margin-top:10px"><button class="sv-btn sv-btn-sm" onclick="svEdOrdenar()">↻ Ordenar saindo da base (mais próxima primeiro)</button>' + (sel.some(function(l){ return !l.lat; }) ? ' <span class="sv-sub">lojas sem localização ficam no fim</span>' : '') + '</div>';
   html += '<div class="sv-resumo"><div>Peso financeiro coberto<br><b>' + (totCid>0 ? (totSel/totCid*100).toFixed(1)+'%' : 'sem base') + '</b> <span class="sv-sub">' + svBRL(totSel) + ' de ' + svBRL(totCid) + ' da cidade</span></div>' +
     '<div>Tempo nas lojas<br><b>' + Math.floor(sel.length*E.tempo_loja_min/60) + 'h' + ('0'+(sel.length*E.tempo_loja_min%60)).slice(-2) + '</b> <span class="sv-sub">sem contar deslocamento</span></div>' +
     (link ? '<div>Trajeto<br><a class="sv-btn sv-btn-sm" style="display:inline-block;text-decoration:none;margin-top:4px" href="' + link + '" target="_blank" rel="noopener">🗺️ Ver no Google Maps</a></div>' : '') + '</div>';
@@ -7273,6 +7309,7 @@ function svRenderEditor(){
 }
 function svEdCidade(c){ var E = SV_STATE.rotas.editor; if(E.paradas.length && !confirm('Trocar a cidade limpa as lojas escolhidas. Continuar?')) { svRenderEditor(); return; } E.cidade = c; E.paradas = []; E.sugerir = true; svRenderEditor(); }
 function svEdToggle(id, on){ var P = SV_STATE.rotas.editor.paradas, i = P.indexOf(id); if(on && i<0) P.push(id); if(!on && i>=0) P.splice(i,1); svRenderEditor(); }
+function svEdOrdenar(){ var R = SV_STATE.rotas, E = R.editor, porId = {}; SV_STATE.dados.lojas.forEach(function(l){ porId[l.id] = l; }); E.paradas = svOrdenarProximidade({ lat:R.config.base_lat, lng:R.config.base_lng }, E.paradas.map(function(id){ return porId[id]; }).filter(Boolean)).map(function(l){ return l.id; }); svRenderEditor(); }
 function svEdMover(i, d){ var P = SV_STATE.rotas.editor.paradas, j = i + d; if(j<0||j>=P.length) return; var t = P[i]; P[i] = P[j]; P[j] = t; svRenderEditor(); }
 function svSalvarRota(publicar){
   var R = SV_STATE.rotas, E = R.editor, err = document.getElementById('sv-ed-err');
@@ -7301,7 +7338,8 @@ function svcToast(m){ var t = document.getElementById('svc-toast'); t.textConten
 function svcCarregar(){
   SVC.carregando = true; svcRender();
   return svGet('listRoutes').then(function(d){
-    SVC.carregando = false; SVC.hoje = d.hoje; SVC.papeis = d.papeis; SVC.origem = (d.config||{}).origem || '';
+    SVC.carregando = false; SVC.hoje = d.hoje; SVC.papeis = d.papeis; SVC.origem = (d.config||{}).origem || ''; SVC.cfg = d.config || {};
+    SVC.base = { lat:(d.config||{}).base_lat, lng:(d.config||{}).base_lng };
     var me = svEmail();
     SVC.rotas = d.rotas.filter(function(r){ return SVC.preview || String(r.responsavel_email).toLowerCase() === me; });
     var info = {}; (SVC.rota ? SVC.rota.paradas : []).forEach(function(p){ if(p.loja) info[p.loja_id] = p.loja; });
@@ -7330,10 +7368,12 @@ function svcRender(){
   else if(SVC.tela==='rota'){ titulo = 'Mercados da rota'; var x = svcTelaRota(); corpo = x[0]; sticky = x[1]; }
   else if(SVC.tela==='mercado'){ titulo = 'Visita ao mercado'; var y = svcTelaMercado(); corpo = y[0]; sticky = y[1]; }
   else if(SVC.tela==='visitas'){ titulo = 'Visitas'; corpo = svcTelaVisitas(); }
+  else if(SVC.tela==='montar'){ titulo = 'Montar saída'; var m1 = svcTelaMontar(); corpo = m1[0]; sticky = m1[1]; }
+  else if(SVC.tela==='ordem'){ titulo = 'Ordem da rota'; var m2 = svcTelaOrdem(); corpo = m2[0]; sticky = m2[1]; }
   else if(SVC.tela==='pend'){ titulo = 'Pendências'; corpo = '<div class="svc-empty">⚠️<br><b>Pendências chegam na próxima etapa.</b><br>Quando a visita registrar um risco, a ação vai aparecer aqui com responsável e prazo.</div>'; }
   var top = SVC.tela==='inicio'
     ? '<div class="svc-top"><button class="svc-ic" onclick="svcMenu()" aria-label="Menu">☰</button><div class="svc-logo">Q FOOD<small>COMPANY</small></div><button class="svc-ic" onclick="svcCarregar()" aria-label="Atualizar">⟳</button></div>'
-    : '<div class="svc-top"><div class="svc-title"><button class="svc-ic" onclick="svcIr(SVC.tela===\'mercado\'?\'rota\':\'inicio\')" aria-label="Voltar">←</button>' + svEsc(titulo) + '</div><button class="svc-ic" onclick="svcCarregar()" aria-label="Atualizar">⟳</button></div>';
+    : '<div class="svc-top"><div class="svc-title"><button class="svc-ic" onclick="svcIr({mercado:\'rota\',ordem:\'montar\'}[SVC.tela]||\'inicio\')" aria-label="Voltar">←</button>' + svEsc(titulo) + '</div><button class="svc-ic" onclick="svcCarregar()" aria-label="Atualizar">⟳</button></div>';
   var nav = [['inicio','⌂','Início'],['rota','🗺','Rota'],['visitas','📋','Visitas'],['pend','⚠','Pendências'],['mais','⋯','Mais']].map(function(n){
     var on = SVC.tela===n[0] || (n[0]==='rota' && SVC.tela==='mercado');
     return '<button class="' + (on?'on':'') + '" onclick="' + (n[0]==='mais' ? 'svcMenu()' : 'svcIr(\'' + n[0] + '\')') + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
@@ -7346,7 +7386,7 @@ function svcTelaInicio(){
   var r = SVC.rota, u = window.CURRENT_USER || {}, nome = (u.nome || svNomeEmail(svEmail())).split(' ')[0];
   var h = '<div class="svc-hello"><div class="svc-av">👤</div><div><h2>' + svcSaudacao() + ', ' + svEsc(nome) + '</h2><div class="svc-sub">' +
     (r ? (r.data===SVC.hoje ? svcDiaLongo(r.data) + ' de rota preventiva' : 'Próxima rota: ' + svcDiaLongo(r.data).toLowerCase() + ', ' + svDataBR(r.data).slice(0,5)) : 'Nenhuma rota publicada') + '</div></div></div>';
-  if(!r) return h + '<div class="svc-empty">🗺️<br>Você não tem rota publicada no momento.<br>Quando a gestão publicar, ela aparece aqui.</div>';
+  if(!r) return h + '<div class="svc-empty" style="padding-bottom:10px">🗺️<br>Nenhuma saída montada.<br>Escolha as lojas e o sistema organiza a ordem saindo da base.</div><button class="svc-btn" onclick="svcMontar()">＋ Montar saída</button>';
   var feitas = r.paradas.filter(function(p){ return p.status==='concluida'; }).length;
   var lib = r.liberado_por;
   h += '<div class="svc-grid">' +
@@ -7354,13 +7394,15 @@ function svcTelaInicio(){
     '<div class="svc-card"><div class="svc-i">🏬</div><div class="svc-k">Mercados da rota</div><div class="svc-v">' + r.paradas.length + (feitas ? ' <span style="font-size:.8rem;color:#86EFAC">· ' + feitas + ' feito' + (feitas>1?'s':'') + '</span>' : '') + '</div></div>' +
     '<div class="svc-card svc-red"><div class="svc-i">⚠️</div><div class="svc-k">Pendências críticas</div><div class="svc-v">—</div><div class="svc-k" style="margin-top:2px;font-size:.72rem">na próxima etapa</div></div>' +
     '<div class="svc-card ' + (lib ? 'svc-ok' : '') + '"><div class="svc-i">🚚</div><div class="svc-k">Saída</div><div class="svc-v" style="font-size:1.02rem">' +
-      (lib ? 'Liberada ' + svHoraBR(r.liberado_em) + '<div class="svc-k" style="margin-top:2px">por ' + svEsc(svNomeEmail(r.liberado_por)) + (r.liberacao_excecao ? ' (exceção)' : '') + '</div>' : 'Após o carregamento<div class="svc-k" style="margin-top:2px">aguardando liberação</div>') + '</div></div></div>';
+      (lib ? (r.liberacao_excecao && /autodeclarado/.test(r.liberacao_excecao) ? 'Saiu ' + svHoraBR(r.liberado_em) + '<div class="svc-k" style="margin-top:2px">carregamento confirmado</div>' : 'Liberada ' + svHoraBR(r.liberado_em) + '<div class="svc-k" style="margin-top:2px">por ' + svEsc(svNomeEmail(r.liberado_por)) + (r.liberacao_excecao ? ' (exceção)' : '') + '</div>') : 'Após o carregamento<div class="svc-k" style="margin-top:2px">' + ((SVC.cfg||{}).autoliberacao ? 'confirme ao iniciar' : 'aguardando liberação') + '</div>') + '</div></div></div>';
   if(r.status==='publicada'){
-    h += '<button class="svc-btn" ' + (lib ? '' : 'disabled') + ' onclick="svcIniciar()">▶ Iniciar rota</button>';
-    if(!lib) h += '<div class="svc-why">A expedição libera a saída quando o carregamento terminar.</div>';
+    var auto = (SVC.cfg||{}).autoliberacao;
+    h += '<button class="svc-btn" ' + (lib || auto ? '' : 'disabled') + ' onclick="svcIniciar()">▶ Iniciar rota</button>';
+    if(!lib && !auto) h += '<div class="svc-why">A expedição libera a saída quando o carregamento terminar.</div>';
     else if(r.data !== SVC.hoje) h += '<div class="svc-why">Atenção: esta rota é de ' + svDataBR(r.data) + '.</div>';
+    h += '<button class="svc-btn svc-ghost" onclick="svcMontar(true)">✏️ Alterar lojas da saída</button>';
   } else if(r.status==='em_andamento') h += '<button class="svc-btn" onclick="svcIr(\'rota\')">▶ Continuar rota</button>';
-  else if(r.status==='concluida') h += '<button class="svc-btn svc-green" disabled>✓ Rota concluída</button>';
+  else if(r.status==='concluida') h += '<button class="svc-btn svc-green" disabled>✓ Rota concluída</button><button class="svc-btn svc-ghost" onclick="SVC.rota=null;svcMontar()">＋ Montar nova saída</button>';
   var prox = svcProxima(r);
   h += '<div class="svc-card" onclick="svcIr(\'rota\')" style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><b>🧭 Minha rota</b><span>›</span></div>' +
     '<div class="svc-route"><div class="svc-pt"><small>Origem</small>' + svEsc(SVC.origem || r.origem) + '</div>' +
@@ -7372,7 +7414,7 @@ function svcTelaRota(){
   var r = SVC.rota;
   if(!r) return ['<div class="svc-empty">Nenhuma rota publicada.</div>', ''];
   var lojas = r.paradas.map(function(p){ return p.loja || {}; });
-  var link = svMapsRota(SVC.origem || r.origem, lojas.filter(function(l){ return l.endereco; }));
+  var link = svMapsRota(SVC.origem || r.origem, lojas.filter(function(l){ return l.fantasia; }), SVC.base);
   var h = '<div class="svc-sum"><span>🗺 Rota: <b>' + svEsc(r.cidade) + '</b></span><span>' + r.paradas.length + ' mercados</span></div>';
   if(link) h += '<a class="svc-btn svc-ghost" style="text-decoration:none" href="' + link + '" target="_blank" rel="noopener">🗺️ Abrir rota no Google Maps</a>';
   r.paradas.forEach(function(p){
@@ -7401,8 +7443,8 @@ function svcTelaMercado(){
   var r = SVC.rota, p = SVC.parada, l = p.loja || {}, st = SV_PAR_ST[p.status] || [p.status,''];
   var h = '<div class="svc-card" style="display:flex;gap:12px;align-items:center"><div style="font-size:2rem">🏬</div><div style="flex:1;min-width:0"><b style="font-size:1.1rem">' + svEsc(l.fantasia || p.loja_id) + '</b>' +
     '<div class="svc-k">' + svEsc(l.cidade||'') + ' · ' + p.ordem + 'º da rota</div><div class="svc-k">' + svEsc(svEnderecoCompleto(l)) + '</div></div><span class="svc-chip ' + st[1] + '">' + st[0] + '</span></div>';
-  if(l.endereco) h += '<a class="svc-btn svc-ghost" style="text-decoration:none;margin-top:10px" href="' + svMapsLink(l) + '" target="_blank" rel="noopener">🧭 Navegar até o mercado</a>' +
-    (svEnderecoIncerto(l) ? '<div class="svc-why">Endereço sem número no cadastro: a busca é pelo nome e bairro. Confira antes de sair.</div>' : '');
+  h += '<a class="svc-btn svc-ghost" style="text-decoration:none;margin-top:10px" href="' + svMapsLink(l) + '" target="_blank" rel="noopener">🧭 Navegar até o mercado</a>' +
+    (l.lat ? '' : '<div class="svc-why">Loja ainda sem localização: o Maps busca pelo nome. Ao chegar, toque em “Salvar localização”.</div>');
   h += '<div class="svc-sum"><span>Histórico de devoluções</span><b>' + svBRL(p.snapshot_total) + '</b></div>';
   h += '<div class="svc-sec">📦 Produtos para conferir</div><div class="svc-note">Histórico de devoluções — <b>não</b> indica vencimento. Confira validade, exposição e estoque desses itens primeiro.</div>';
   var rd = SVC.radar[p.loja_id];
@@ -7418,7 +7460,8 @@ function svcTelaMercado(){
         (SVC.radarAba==='recomendados' ? '<div class="svc-row"><span class="svc-chip ' + (x.presencaConfirmada ? 'red' : '') + '">' + svEsc(x.motivo) + '</span><span>últ. ' + svMes(x.ultimoMes) + '</span></div>' : '') + '</div>';
     });
   }
-  h += '<div class="svc-note">📋 Checklist, lotes, validades e fotos entram na próxima etapa. Por enquanto, registre só se a visita foi feita.</div>';
+  h += '<button class="svc-btn svc-ghost" onclick="svcSalvarLocal()">📍 ' + (l.geoFonte==='gps' ? 'Corrigir localização desta loja' : 'Estou na loja: salvar localização') + '</button>' +
+    '<div class="svc-note">📋 Checklist, lotes, validades e fotos entram na próxima etapa. Por enquanto, registre só se a visita foi feita.</div>';
   var sticky = '';
   if(r.status==='em_andamento' && (p.status==='a_visitar' || p.status==='em_andamento'))
     sticky = '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px"><button class="svc-btn svc-ghost" style="margin:0" onclick="svcNaoRealizada()">Não realizada</button><button class="svc-btn" style="margin:0" onclick="svcVisitado()">✓ Visitado</button></div>';
@@ -7442,8 +7485,12 @@ function svcRecarregarRota(rotaNova){
   SVC.rota = rotaNova;
 }
 function svcIniciar(){
-  var r = SVC.rota;
-  svPost('setRouteStatus', { rota_id:r.rota_id, acao:'iniciar', versao:r.versao }).then(function(nova){
+  var r = SVC.rota, extra = {};
+  if(!r.liberado_por){
+    if(!confirm('O carregamento já terminou?\n\nAo confirmar, a saída fica registrada no seu nome, com o horário.')) return;
+    extra.confirmo_carregamento = true;
+  }
+  svPost('setRouteStatus', Object.assign({ rota_id:r.rota_id, acao:'iniciar', versao:r.versao }, extra)).then(function(nova){
     svcRecarregarRota(nova); svcToast('Rota iniciada. Boa visita!'); svcIr('rota');
   }).catch(function(e){ svcToast(e.message); if(e.resp && e.resp.conflito) svcCarregar(); });
 }
@@ -7488,6 +7535,86 @@ function svcMenu(){
   document.getElementById('svc-sheet').classList.add('on');
 }
 
+
+// ─── montar a saída (Gean escolhe as lojas; o sistema ordena pela proximidade) ───
+SVC.montar = { cidade:'', sel:[], rotaId:'', versao:0 };
+function svcMontar(editar){
+  var M = SVC.montar, r = SVC.rota;
+  M.rotaId = ''; M.versao = 0; M.sel = [];
+  if(editar && r && r.status==='publicada'){ M.rotaId = r.rota_id; M.versao = r.versao; M.sel = r.paradas.map(function(p){ return p.loja_id; }); M.cidade = r.cidade; }
+  SVC.tela = 'montar'; svcRender();
+  if(!SV_STATE.dados){ svGarantirLojas().then(function(){ if(SVC.tela==='montar') svcRender(); }).catch(function(e){ SVC.erroLojas = e.message; svcRender(); }); }
+}
+function svcCidades(){
+  var D = SV_STATE.dados, pad = ((D||{}).config||{}).cidades_padrao || (SVC.cfg||{}).cidades_padrao || [];
+  var reais = {}; ((D||{}).lojas||[]).forEach(function(l){ reais[svNorm(l.cidade)] = l.cidade; });
+  return pad.map(function(c){ return reais[svNorm(c)] || c; });
+}
+function svcTelaMontar(){
+  var M = SVC.montar, D = SV_STATE.dados;
+  if(SVC.erroLojas) return ['<div class="svc-empty">Não foi possível carregar as lojas.<br>' + svEsc(SVC.erroLojas) + '</div>', ''];
+  if(!D) return ['<div class="svc-empty">Carregando lojas…</div>', ''];
+  var cids = svcCidades(); if(!M.cidade) M.cidade = cids[0] || '';
+  var lojas = D.lojas.filter(function(l){ return svNorm(l.cidade)===svNorm(M.cidade) && l.situacao==='ativa'; });
+  svPrioridade(lojas, (D.config||{}).pesos);
+  lojas.sort(function(a,b){ return b._prio - a._prio || b.total - a.total; });
+  var h = '<div class="svc-seg">' + cids.map(function(c){ return '<button class="' + (svNorm(c)===svNorm(M.cidade)?'on':'') + '" onclick="svcMontarCidade(\'' + svEsc(c) + '\')">' + svEsc(c) + '</button>'; }).join('') + '</div>' +
+    '<div class="svc-note">Toque nas lojas que vai visitar. A lista está por prioridade (histórico de devoluções). Sugestão: ' + ((SVC.cfg||{}).paradas_max || 4) + ' lojas.</div>';
+  if(!lojas.length) h += '<div class="svc-empty">Nenhuma loja ativa em ' + svEsc(M.cidade) + '.</div>';
+  lojas.forEach(function(l){
+    var on = M.sel.indexOf(l.id) >= 0, pos = M.sel.indexOf(l.id) + 1;
+    h += '<div class="svc-mk" onclick="svcToggle(\'' + l.id + '\')" style="' + (on ? 'border-color:#E11D2A;background:#1E1416' : '') + '">' +
+      '<span class="svc-num" style="' + (on ? '' : 'background:#2A303C;color:#8C93A1') + '">' + (on ? '✓' : '') + '</span>' +
+      '<div class="svc-g"><b>' + svEsc(l.fantasia) + '</b><small>' + svEsc(l.bairro) + ' · ' + svBRL0(l.total) + ' em devoluções' + (l.lat ? '' : ' · 📍 sem localização') + '</small></div>' +
+      '<span class="svc-chip" title="Prioridade">' + l._prio + '</span></div>';
+  });
+  var n = M.sel.length;
+  return [h, '<button class="svc-btn" ' + (n ? '' : 'disabled') + ' onclick="svcOrganizar()">Organizar rota' + (n ? ' (' + n + ')' : '') + ' →</button>'];
+}
+function svcMontarCidade(c){ var M = SVC.montar; if(svNorm(c)===svNorm(M.cidade)) return; if(M.sel.length && !confirm('Trocar a cidade limpa as lojas marcadas.')) return; M.cidade = c; M.sel = []; svcRender(); }
+function svcToggle(id){ var S = SVC.montar.sel, i = S.indexOf(id); if(i>=0) S.splice(i,1); else S.push(id); svcRender(); }
+function svcLojasSel(){ var porId = {}; SV_STATE.dados.lojas.forEach(function(l){ porId[l.id] = l; }); return SVC.montar.sel.map(function(id){ return porId[id]; }).filter(Boolean); }
+function svcOrganizar(){ var M = SVC.montar; M.sel = svOrdenarProximidade(SVC.base || {}, svcLojasSel()).map(function(l){ return l.id; }); SVC.tela = 'ordem'; svcRender(); }
+function svcMover(i, d){ var S = SVC.montar.sel, j = i + d; if(j<0||j>=S.length) return; var t = S[i]; S[i] = S[j]; S[j] = t; svcRender(); }
+function svcTelaOrdem(){
+  var sel = svcLojasSel(), semGeo = sel.filter(function(l){ return !l.lat; }).length;
+  var h = '<div class="svc-note">🧭 Ordem saindo da base (' + svEsc(SVC.origem || '') + ') pelo menor percurso, ida e volta. Use ↑ ↓ se preferir outra ordem.' +
+    (semGeo ? '<br><b>' + semGeo + ' loja(s) sem localização</b> ficaram no fim.' : '') + '</div>';
+  h += '<div class="svc-route" style="margin-left:4px"><div class="svc-pt"><small>Saída</small>Base Q Food</div></div>';
+  sel.forEach(function(l, i){
+    h += '<div class="svc-mk" style="cursor:default"><span class="svc-num">' + (i+1) + '</span><div class="svc-g"><b>' + svEsc(l.fantasia) + '</b><small>' + svEsc(l.bairro) + (l.lat ? '' : ' · 📍 sem localização') + '</small></div>' +
+      '<button class="svc-ic" style="background:#1C212B;width:44px;height:44px;color:#F2F4F8" ' + (i===0?'disabled':'') + ' onclick="svcMover(' + i + ',-1)" aria-label="Subir">↑</button>' +
+      '<button class="svc-ic" style="background:#1C212B;width:44px;height:44px;color:#F2F4F8" ' + (i===sel.length-1?'disabled':'') + ' onclick="svcMover(' + i + ',1)" aria-label="Descer">↓</button></div>';
+  });
+  var link = svMapsRota(SVC.origem, sel, SVC.base);
+  if(link) h += '<a class="svc-btn svc-ghost" style="text-decoration:none" href="' + link + '" target="_blank" rel="noopener">🗺️ Conferir trajeto no Google Maps</a>';
+  return [h, '<button class="svc-btn" id="svc-salvar-saida" onclick="svcSalvarSaida()">✓ Salvar saída</button>'];
+}
+function svcSalvarSaida(){
+  var M = SVC.montar, btn = document.getElementById('svc-salvar-saida');
+  if(btn){ btn.disabled = true; btn.textContent = 'Salvando…'; }
+  var resp = SVC.preview ? (((SVC.cfg||{}).campo_emails||[])[0] || svEmail()) : svEmail();
+  svPost('saveRoute', { rota_id:M.rotaId, versao:M.versao, data:SVC.hoje, responsavel_email:resp, cidade:M.cidade, paradas:M.sel, publicar:true }).then(function(r){
+    SVC.rotaFixa = r.rota_id; svcToast('Saída salva com ' + r.paradas.length + ' lojas.');
+    SVC.tela = 'inicio'; return svcCarregar();
+  }).catch(function(e){ if(btn){ btn.disabled = false; btn.textContent = '✓ Salvar saída'; } svcToast('Não salvou: ' + e.message); });
+}
+function svcSalvarLocal(){
+  var p = SVC.parada, l = p.loja || {};
+  if(!navigator.geolocation){ svcToast('Este aparelho não oferece GPS ao navegador.'); return; }
+  if(!confirm('Você está DENTRO de ' + (l.fantasia || 'a loja') + '?\nA localização atual vira o ponto de navegação desta loja.')) return;
+  svcToast('Lendo o GPS…');
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var acc = Math.round(pos.coords.accuracy || 0);
+    if(acc > 150 && !confirm('A precisão do GPS está em ' + acc + ' m. Salvar assim mesmo?')) return;
+    svPost('setStoreGeo', { loja_id:p.loja_id, lat:pos.coords.latitude, lng:pos.coords.longitude, precisao:acc }).then(function(g){
+      l.lat = g.lat; l.lng = g.lng; l.geoFonte = 'gps'; p.loja = l;
+      if(SV_STATE.dados) SV_STATE.dados.lojas.forEach(function(x){ if(x.id===p.loja_id){ x.lat = g.lat; x.lng = g.lng; x.geoFonte = 'gps'; } });
+      svcToast('📍 Localização salva (precisão ' + acc + ' m).'); svcRender();
+    }).catch(function(e){ svcToast('Não salvou: ' + e.message); });
+  }, function(err){ svcToast(err.code === 1 ? 'Permissão de localização negada. Libere nas configurações do navegador.' : 'Não foi possível ler o GPS. Tente perto da porta.'); }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
+}
+
 // ─── abre sozinho para quem é de campo (ou com ?campo=1) ───
 (function(){
   function iniciar(){
@@ -7498,6 +7625,25 @@ function svcMenu(){
     svGet('whoami').then(function(p){ if(p && p.campo && !p.gestao) svcAbrir(false); }).catch(function(){});
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
+</script>
+
+
+<script>
+// Supervisão como item próprio do menu lateral (não mexe nas outras views)
+(function(){
+  var orig = window.v2Show;
+  window.v2Show = function(view){
+    if(view !== 'supervisao') return orig.apply(this, arguments);
+    if(window.V2_STATE) V2_STATE.view = view;
+    document.querySelectorAll('.v2-nav-item').forEach(function(el){ el.classList.toggle('active', el.getAttribute('data-view') === view); });
+    document.querySelectorAll('.v2-view').forEach(function(el){ el.classList.remove('active'); el.style.display = 'none'; });
+    var t = document.getElementById('v2-view-supervisao'); t.classList.add('active'); t.style.display = 'block';
+    var sb = document.getElementById('v2-sidebar'), ov = document.getElementById('v2-overlay');
+    if(sb) sb.classList.remove('open'); if(ov) ov.classList.remove('open');
+    window.scrollTo({ top:0, behavior:'smooth' });
+    svInit();
+  };
 })();
 </script>
 
