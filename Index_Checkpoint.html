@@ -814,6 +814,7 @@ body.ckp-leitor .hd-busca,body.ckp-leitor .hd-bell,body.ckp-leitor .hd-so-m,body
 .rpu-4{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 .rpu-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 4px}
 .rpu-save{padding:12px 22px;font-size:.9rem}
+.cen-pdf{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 12px;font-size:.78rem;color:var(--mu)}.cen-pdf .btn-sec{padding:7px 12px;font-size:.78rem}
 .btn-save.rpu-wa{background:#16a34a;padding:12px 20px;font-size:.9rem}
 .btn-save.rpu-wa:disabled{background:var(--s3);color:var(--mu2);cursor:not-allowed}
 .rpu-pulse{animation:rpuP 1.4s ease-in-out 3}
@@ -6083,6 +6084,7 @@ function painelCompromissos(){
         '<select id="cen-emp" onchange="cenRender()">'+empOpts+'</select>'+
         '<select id="cen-resp" onchange="cenRender()">'+respOpts+'</select>'+
       '</div>'+
+      '<div class="cen-pdf"><span>📄 Gerar PDF do que está na tela:</span><button class="btn-sec" onclick="cenGerarPDF(\'situacao\')">🚦 Por situação</button><button class="btn-sec" onclick="cenGerarPDF(\'pessoa\')">👥 Por responsável</button></div>'+
       '<div id="cen-lista"><div class="reu-vazio">⏳ lendo a base de dados...</div></div>'+
     '</div>';
   reuRenderKpis();
@@ -6108,9 +6110,19 @@ function cenRender(){
     var n=todos.filter(function(t){ return cenPassa(t,f[0]); }).length;
     return '<button class="'+(CEN_FILTRO===f[0]?'on':'')+(f[0]==='atrasados'&&n?' vm':'')+'" onclick="cenFiltrar(\''+f[0]+'\')">'+f[1]+' <b>'+n+'</b></button>';
   }).join('');
+  var lista=cenListaAtual(todos);
+  var aviso=reuAvisoOffline()+(REU_OK_TAR?'':'<div class="reu-vazio" style="color:var(--warn)">⚠ Não foi possível ler a Tarefas agora — a lista pode estar incompleta.</div>');
+  if(!lista.length){ box.innerHTML=aviso+'<div class="reu-vazio">'+(CEN_FILTRO==='meus'?'Nenhum compromisso aberto com você. 👏':'Nada por aqui com esse filtro.')+'</div>'; return; }
+  box.innerHTML=aviso+'<div class="reu-cont">'+lista.length+' compromisso'+(lista.length>1?'s':'')+'</div>'+
+    '<table class="reu-quadro cen"><thead><tr><th>Ação</th><th>Origem</th><th>Responsável</th><th>Prazo</th><th>Status</th></tr></thead><tbody>'+
+    lista.map(function(t){ return reuLinhaQuadro(t,true); }).join('')+'</tbody></table>';
+}
+/* lista da Central com os filtros da tela (aba, busca, empresa, responsável) — usada na tela e no PDF */
+function cenListaAtual(todos){
+  todos=todos||reuCompAtivos();
   var q=reuNorm((el('cen-q')||{}).value||'').trim(), emp=(el('cen-emp')||{}).value||'', resp=((el('cen-resp')||{}).value||'').toLowerCase();
   var ordem={vermelho:0,amarelo:1,neutro:2,verde:3,cinza:4};
-  var lista=todos.filter(function(t){
+  return todos.filter(function(t){
     if(!cenPassa(t,CEN_FILTRO)) return false;
     if(emp){ var r=reuAchar(t.origem); if(!r || r.empresa!==emp) return false; }
     if(resp && String(t.dono||'').toLowerCase()!==resp) return false;
@@ -6123,11 +6135,180 @@ function cenRender(){
     if(CEN_FILTRO!=='concluidos' && ca!==cb) return ca-cb;
     return CEN_FILTRO==='concluidos'?tarPrazoIso(b).localeCompare(tarPrazoIso(a)):tarPrazoIso(a).localeCompare(tarPrazoIso(b));
   });
-  var aviso=reuAvisoOffline()+(REU_OK_TAR?'':'<div class="reu-vazio" style="color:var(--warn)">⚠ Não foi possível ler a Tarefas agora — a lista pode estar incompleta.</div>');
-  if(!lista.length){ box.innerHTML=aviso+'<div class="reu-vazio">'+(CEN_FILTRO==='meus'?'Nenhum compromisso aberto com você. 👏':'Nada por aqui com esse filtro.')+'</div>'; return; }
-  box.innerHTML=aviso+'<div class="reu-cont">'+lista.length+' compromisso'+(lista.length>1?'s':'')+'</div>'+
-    '<table class="reu-quadro cen"><thead><tr><th>Ação</th><th>Origem</th><th>Responsável</th><th>Prazo</th><th>Status</th></tr></thead><tbody>'+
-    lista.map(function(t){ return reuLinhaQuadro(t,true); }).join('')+'</tbody></table>';
+}
+/* Relatório de compromissos em PDF (ES5) — gera o HTML de impressão */
+function cenPdfHtml(o){
+  /* o = { itens:[{acao,meta,evid,crit,resp,prazo,origem,reuniao,empresa,status}], filtros:'...', emissor:'...', emitido:'dd/mm/aaaa hh:mm', hoje:'aaaa-mm-dd', logos:{qf,ml,st,go} } */
+  function e(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function br(iso){ return iso?iso.substring(8,10)+'/'+iso.substring(5,7)+'/'+iso.substring(0,4):'—'; }
+  function dias(a,b){ return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5); }
+  var H=o.hoje, its=o.itens.slice();
+  its.forEach(function(t){ t.d=t.prazo?dias(H,t.prazo):null; });
+  var G=[
+    ['atr','Atrasados','#c62828','Prazo vencido — precisa de ação ou nova data com motivo'],
+    ['ris','Em risco','#d97706','Responsável sinalizou impedimento'],
+    ['hoje','Vencem hoje','#7c3aed',''],
+    ['sem7','Próximos 7 dias','#1d4ed8',''],
+    ['ok','No prazo','#2e7d32',''],
+    ['sem','Sem prazo definido','#6b7280','O responsável define a data pelo ✏️ Editar'],
+    ['conc','Concluídos','#15803d','']
+  ];
+  var ordC={critica:0,importante:1,normal:2};
+  function cnt(s){ return its.filter(function(t){ return t.sit===s; }).length; }
+  var abertos=its.filter(function(t){ return t.sit!=='conc'; }).length;
+  var atr=cnt('atr'), comPrazo=its.filter(function(t){ return t.sit!=='conc'&&t.sit!=='sem'; }).length;
+  var pct=comPrazo?Math.round((comPrazo-atr)/comPrazo*100):null;
+  var corPct=pct==null?'#6b7280':(pct>=85?'#2e7d32':(pct>=60?'#d97706':'#c62828'));
+  /* velocímetro */
+  var ang=Math.PI*(1-(pct||0)/100), cx=70, cy=66, r=54;
+  var x2=cx+r*Math.cos(ang), y2=cy-r*Math.sin(ang);
+  var gauge='<svg viewBox="0 0 140 80" width="150" height="86">'+
+    '<path d="M16 66 A54 54 0 0 1 124 66" fill="none" stroke="#e8e5dc" stroke-width="11" stroke-linecap="round"/>'+
+    (pct?'<path d="M16 66 A54 54 0 0 1 '+x2.toFixed(1)+' '+y2.toFixed(1)+'" fill="none" stroke="'+corPct+'" stroke-width="11" stroke-linecap="round"/>':'')+
+    '<text x="70" y="62" text-anchor="middle" font-size="24" font-weight="800" fill="'+corPct+'">'+(pct==null?'—':pct+'%')+'</text></svg>';
+  var crit=its.filter(function(t){ return t.sit==='atr' && t.crit==='critica'; }).length;
+  /* por responsável */
+  var porR={}; its.forEach(function(t){ if(t.sit==='conc') return; var k=t.resp||'—'; porR[k]=porR[k]||{n:0,a:0}; porR[k].n++; if(t.sit==='atr') porR[k].a++; });
+  var rk=Object.keys(porR).sort(function(a,b){ return porR[b].a-porR[a].a||porR[b].n-porR[a].n; });
+  var maxN=Math.max.apply(null,rk.map(function(k){ return porR[k].n; }).concat([1]));
+  var barras=rk.map(function(k){ var v=porR[k];
+    return '<div class="rb"><span class="rn">'+e(k)+'</span><span class="rbar"><i style="width:'+(v.n/maxN*100)+'%"></i>'+(v.a?'<b style="width:'+(v.a/maxN*100)+'%"></b>':'')+'</span><span class="rv">'+v.n+(v.a?' · <em>'+v.a+' atras.</em>':'')+'</span></div>'; }).join('');
+  var umResp=rk.length===1;
+  /* linha da tabela */
+  var GI={}; G.forEach(function(g,i){ GI[g[0]]=i; });
+  function ordena(a,b){ return (a.crit in ordC?ordC[a.crit]:2)-(b.crit in ordC?ordC[b.crit]:2) || String(a.prazo||'9').localeCompare(String(b.prazo||'9')); }
+  function linha(t,colResp,colSit){
+    var sub='';
+    if(t.sit==='atr') sub='<span class="late">'+(-t.d)+(t.d===-1?' dia':' dias')+' de atraso</span>';
+    else if(t.sit==='hoje') sub='<span class="today">hoje</span>';
+    else if(t.d!=null&&t.sit!=='conc') sub='<span class="mut">em '+t.d+(t.d===1?' dia':' dias')+'</span>';
+    var g=G[GI[t.sit]];
+    return '<tr class="c-'+(t.crit||'normal')+'"><td><div class="ac">'+(t.crit==='critica'?'<span class="bdg bc">CRÍTICO</span>':(t.crit==='importante'?'<span class="bdg bi">IMPORTANTE</span>':''))+e(t.acao)+'</div>'+
+      ((t.meta||t.evid)?'<div class="me">'+(t.meta?'<span>🎯 '+e(t.meta)+'</span>':'')+(t.evid?'<span>📎 '+e(t.evid)+'</span>':'')+'</div>':'')+'</td>'+
+      (colResp?'<td class="rs">'+e(t.resp)+'</td>':'')+
+      (colSit?'<td><span class="sit" style="--c:'+g[2]+'">'+g[1]+'</span></td>':'')+
+      '<td class="pz">'+br(t.prazo)+'<br>'+sub+'</td><td class="og"><b>'+e(t.origem)+'</b><br>'+e(t.reuniao)+'</td></tr>';
+  }
+  var secoes;
+  if(o.modo==='pessoa'){
+    var pes={}; its.forEach(function(t){ var k=t.resp||'—'; (pes[k]=pes[k]||[]).push(t); });
+    var ks=Object.keys(pes).sort(function(a,b){
+      function na(k){ return pes[k].filter(function(t){ return t.sit==='atr'; }).length; }
+      return na(b)-na(a) || pes[b].length-pes[a].length || a.localeCompare(b);
+    });
+    secoes=ks.map(function(k){
+      var l=pes[k].sort(function(a,b){ return GI[a.sit]-GI[b.sit] || ordena(a,b); });
+      var na=l.filter(function(t){ return t.sit==='atr'; }).length, nr=l.filter(function(t){ return t.sit==='ris'; }).length;
+      var c=na?'#c62828':(nr?'#d97706':'#1c1f26');
+      return '<section class="sec"><div class="sh" style="--c:'+c+'"><span class="av">'+e(k.charAt(0))+'</span><h3>'+e(k)+'</h3><span class="sn">'+l.length+'</span>'+
+        '<span class="sd">'+(na?'<b style="color:#c62828">'+na+' atrasado(s)</b>':'nenhum atrasado')+(nr?' · <b style="color:#d97706">'+nr+' em risco</b>':'')+'</span></div>'+
+        '<table><thead><tr><th style="width:46%">Compromisso</th><th>Situação</th><th>Prazo</th><th>Origem</th></tr></thead><tbody>'+
+        l.map(function(t){ return linha(t,false,true); }).join('')+'</tbody></table></section>';
+    }).join('');
+  } else {
+    secoes=G.map(function(g){
+      var l=its.filter(function(t){ return t.sit===g[0]; }).sort(ordena);
+      if(!l.length) return '';
+      return '<section class="sec"><div class="sh" style="--c:'+g[2]+'"><span class="dot"></span><h3>'+g[1]+'</h3><span class="sn">'+l.length+'</span>'+(g[3]?'<span class="sd">'+g[3]+'</span>':'')+'</div>'+
+        '<table><thead><tr><th style="width:46%">Compromisso</th>'+(umResp?'':'<th>Responsável</th>')+'<th>Prazo</th><th>Origem</th></tr></thead><tbody>'+
+        l.map(function(t){ return linha(t,!umResp,false); }).join('')+'</tbody></table></section>';
+    }).join('');
+  }
+  var lg=o.logos;
+  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Compromissos — Q Food Group</title><style>'+
+  '@page{size:A4;margin:12mm 11mm 14mm}'+
+  '*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+  'body{margin:0;font-family:"Segoe UI",Inter,Roboto,Arial,sans-serif;color:#1c1f26;font-size:9.6pt;line-height:1.35}'+
+  '.top{background:#12141c;border-radius:14px;padding:16px 20px 14px;color:#fff;position:relative;overflow:hidden}'+
+  '.top:after{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(201,162,74,.28),transparent 70%)}'+
+  '.brand{font-size:7.5pt;letter-spacing:.28em;color:#c9a24a;font-weight:700}'+
+  'h1{margin:4px 0 2px;font-size:22pt;letter-spacing:-.01em;font-weight:800}'+
+  '.fil{font-size:8.6pt;color:#c9ccd6}.fil b{color:#fff;font-weight:600}'+
+  '.logos{display:flex;gap:8px;margin-top:12px;position:relative;z-index:1}'+
+  '.logos span{flex:1;height:58px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:#000;border:1px solid rgba(255,255,255,.12);overflow:hidden}'+
+  '.logos span.w{background:#fff}.logos img{height:100%;max-width:100%;object-fit:contain}.logos span.w img{height:70%}.logos span.z img{height:128%}'+
+  '.kpis{display:grid;grid-template-columns:150px repeat(5,1fr);gap:8px;margin:12px 0 10px}'+
+  '.k{border:1px solid #e6e3da;border-radius:11px;padding:9px 11px;background:#fff}'+
+  '.k small{display:block;font-size:7pt;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;font-weight:700}'+
+  '.k b{display:block;font-size:19pt;font-weight:800;margin-top:2px}.k em{font-style:normal;font-size:7.6pt;color:#6b7280}'+
+  '.kg{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px}.kg small{margin-top:-4px}'+
+  '.alert{border-left:4px solid #c62828;background:#fdf1f0;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:9pt}.alert b{color:#c62828}'+
+  '.resp{border:1px solid #e6e3da;border-radius:11px;padding:10px 12px;margin-bottom:12px}'+
+  '.resp h4{margin:0 0 6px;font-size:8pt;letter-spacing:.08em;text-transform:uppercase;color:#6b7280}'+
+  '.rb{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:8.4pt}.rn{width:120px;font-weight:600}'+
+  '.rbar{flex:1;height:8px;background:#f1efe8;border-radius:6px;position:relative;overflow:hidden}'+
+  '.rbar i{position:absolute;left:0;top:0;bottom:0;background:#c9a24a;border-radius:6px}.rbar b{position:absolute;left:0;top:0;bottom:0;background:#c62828;border-radius:6px}'+
+  '.rv{width:92px;text-align:right;color:#4b5563}.rv em{color:#c62828;font-style:normal;font-weight:600}'+
+  '.sec{margin-top:12px}.sh{display:flex;align-items:center;gap:8px;padding-bottom:5px;border-bottom:2px solid var(--c);margin-bottom:2px;break-after:avoid}'+
+  '.sh .av{width:22px;height:22px;border-radius:50%;background:var(--c);color:#fff;font-weight:800;font-size:9pt;display:flex;align-items:center;justify-content:center}'+
+  '.sit{display:inline-block;font-size:7.4pt;font-weight:700;color:var(--c);border:1px solid var(--c);border-radius:20px;padding:1px 7px;white-space:nowrap}'+
+  '.sh .dot{width:9px;height:9px;border-radius:50%;background:var(--c)}.sh h3{margin:0;font-size:11.5pt;color:var(--c)}'+
+  '.sn{background:var(--c);color:#fff;border-radius:20px;font-size:7.8pt;font-weight:700;padding:1px 8px}.sd{margin-left:auto;font-size:7.8pt;color:#6b7280}'+
+  'table{width:100%;border-collapse:collapse}thead{display:table-header-group}'+
+  'th{text-align:left;font-size:7pt;letter-spacing:.08em;text-transform:uppercase;color:#8a8f9c;font-weight:700;padding:6px 8px 4px}'+
+  'td{padding:7px 8px;border-bottom:1px solid #eeece5;vertical-align:top}tr{break-inside:avoid}'+
+  'tr.c-critica td:first-child{box-shadow:inset 3px 0 0 #c62828}tr.c-importante td:first-child{box-shadow:inset 3px 0 0 #d97706}'+
+  '.ac{font-weight:600;font-size:9.4pt}.bdg{display:inline-block;font-size:6.6pt;font-weight:800;letter-spacing:.06em;border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:1px}'+
+  '.bc{background:#c62828;color:#fff}.bi{background:#fdecc8;color:#92400e}'+
+  '.me{margin-top:3px;font-size:7.9pt;color:#6b7280;display:flex;flex-direction:column;gap:1px}'+
+  '.rs{font-weight:600;white-space:nowrap}.pz{white-space:nowrap;font-weight:600}.late{color:#c62828;font-size:7.6pt;font-weight:700}.today{color:#7c3aed;font-size:7.6pt;font-weight:700}.mut{color:#8a8f9c;font-size:7.6pt;font-weight:500}'+
+  '.og{font-size:7.8pt;color:#6b7280;width:22%}.og b{color:#1d4ed8;font-weight:700}'+
+  '.foot{margin-top:16px;padding-top:8px;border-top:1px solid #e6e3da;display:flex;justify-content:space-between;font-size:7.4pt;color:#8a8f9c}'+
+  '</style></head><body>'+
+  '<div class="top"><div class="brand">Q FOOD GROUP · CHECKPOINT QDACE®</div><h1>Relatório de Compromissos</h1><div class="fil">'+(o.modo==='pessoa'?'Organizado por <b>responsável</b>':'Organizado por <b>situação</b>')+'</div>'+
+  '<div class="fil">'+o.filtros+'</div><div class="fil">Emitido em <b>'+e(o.emitido)+'</b> por <b>'+e(o.emissor)+'</b></div>'+
+  '<div class="logos"><span><img src="'+lg.qf+'"></span><span class="w"><img src="'+lg.ml+'"></span><span class="z"><img src="'+lg.go+'"></span><span class="z"><img src="'+lg.st+'"></span></div></div>'+
+  '<div class="kpis"><div class="k kg">'+gauge+'<small>no prazo</small></div>'+
+    '<div class="k"><small>Abertos</small><b>'+abertos+'</b><em>'+cnt('sem')+' sem prazo</em></div>'+
+    '<div class="k" style="border-color:#f3c7c3"><small style="color:#c62828">Atrasados</small><b style="color:#c62828">'+atr+'</b><em>'+crit+' crítico(s)</em></div>'+
+    '<div class="k"><small style="color:#d97706">Em risco</small><b style="color:#d97706">'+cnt('ris')+'</b><em>com impedimento</em></div>'+
+    '<div class="k"><small style="color:#7c3aed">Vencem hoje</small><b style="color:#7c3aed">'+cnt('hoje')+'</b><em>'+cnt('sem7')+' nos próximos 7 dias</em></div>'+
+    '<div class="k"><small style="color:#15803d">Concluídos</small><b style="color:#15803d">'+cnt('conc')+'</b><em>no filtro</em></div></div>'+
+  (atr?'<div class="alert"><b>⚠ Atenção:</b> '+atr+' compromisso(s) com prazo vencido'+(crit?', sendo <b>'+crit+' crítico(s)</b>':'')+'. Cada um precisa ser concluído ou ganhar nova data com motivo.</div>':'')+
+  ((umResp||o.modo==='pessoa')?'':'<div class="resp"><h4>Carga por responsável</h4>'+barras+'</div>')+
+  secoes+
+  '<div class="foot"><span>Q Food Group · Checkpoint QDACE® — Dados · Disciplina · Execução · Resultados</span><span>Gerado automaticamente a partir da base de dados de compromissos</span></div>'+
+  '</body></html>';
+}
+
+/* gera o PDF da Central com os filtros da tela */
+function cenGerarPDF(modo){
+  if(REUNIOES_CACHE===null) return reuMsg('reu-ficha-msg','⏳ Aguarde a base de dados carregar.','var(--mu)');
+  var lista=cenListaAtual();
+  if(!lista.length) return reuMsg('reu-ficha-msg','⚠ Nenhum compromisso com esse filtro para gerar o PDF.','#ffaa2b');
+  var H=hoje();
+  var itens=lista.map(function(t){
+    var f=reuFarol(t).c, p=tarPrazoIso(t), r=reuAchar(t.origem)||{}, sit;
+    if(f==='verde'||f==='cinza') sit='conc';
+    else if(f==='vermelho') sit='atr';
+    else if(f==='amarelo') sit='ris';
+    else if(!p) sit='sem';
+    else if(p===H) sit='hoje';
+    else sit=(Math.round((new Date(p+'T12:00:00')-new Date(H+'T12:00:00'))/864e5)<=7)?'sem7':'ok';
+    return { acao:t.acao, meta:t.meta, evid:t.evidenciaEsperada, crit:t.criticidade||'normal', resp:t.donoNome||t.dono||'—', prazo:p, sit:sit,
+      origem:t.origem, reuniao:(r.assunto?String(r.assunto).split(':')[0]:'')+(r.data_iso?' ('+reuDataBR(r.data_iso).substring(0,5)+')':'') };
+  });
+  var chip=(CEN_FILTROS.filter(function(f){ return f[0]===CEN_FILTRO; })[0]||['','Todos abertos'])[1];
+  var empSel=(el('cen-emp')||{}).value||'', rs=el('cen-resp'), respNome=(rs&&rs.value)?rs.options[rs.selectedIndex].text:'';
+  if(CEN_FILTRO==='meus') respNome=reuNomeUsuario();
+  var q=String((el('cen-q')||{}).value||'').trim();
+  var e2=function(x){ return String(x).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var filtros='Filtro: <b>'+e2(chip)+'</b> · Empresa: <b>'+e2(empSel||'Todas')+'</b> · Responsável: <b>'+e2(respNome||'Todos')+'</b>'+(q?' · Busca: <b>“'+e2(q)+'”</b>':'');
+  function abs(f){ try{ return new URL('assets/'+f,location.href).href; }catch(e){ return 'assets/'+f; } }
+  var html=cenPdfHtml({ itens:itens, modo:modo, filtros:filtros, emissor:reuNomeUsuario(), emitido:reuDataBR(H)+' às '+agoraHora(), hoje:H,
+    logos:{ qf:abs('qfood-logo.png'), ml:abs('Logo_Mercearia_Liberdade.png'), go:abs('gogui-logo.jpg'), st:abs('Sushi_Trip.jpg') } });
+  var old=el('cen-pdf-frame'); if(old) old.remove();
+  var fr=document.createElement('iframe'); fr.id='cen-pdf-frame';
+  fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr);
+  var d=fr.contentWindow.document; d.open(); d.write(html); d.close();
+  reuMsg('reu-ficha-msg','🖨️ Na janela que abrir, escolha "Salvar como PDF" no destino.');
+  var feito=false;
+  function imprimir(){ if(feito) return; feito=true; try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ reuMsg('reu-ficha-msg','✗ Não consegui abrir a impressão neste aparelho.','#e63329'); } }
+  var imgs=d.images, faltam=imgs.length;
+  if(!faltam) setTimeout(imprimir,300);
+  for(var i=0;i<imgs.length;i++){ if(imgs[i].complete){ if(--faltam===0) setTimeout(imprimir,200); } else { imgs[i].onload=imgs[i].onerror=function(){ if(--faltam===0) setTimeout(imprimir,200); }; } }
+  setTimeout(imprimir,4000);   /* garantia: imprime mesmo se algum logo não carregar */
 }
 function cenAbrirReuniao(id){
   REU_SEL=id; REU_DET=true; REU_ABERTAS_DE=null;
